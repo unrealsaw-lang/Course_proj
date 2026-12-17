@@ -24,16 +24,18 @@ jobs:
 
       - name: Download SonarQube Build Wrapper & Scanner
         run: |
-          curl -sSLo build-wrapper.zip https://sonarcloud.io
+          curl -sSLo build-wrapper.zip 'https://sonarcloud.io/static/cpp/build-wrapper-linux-x86.zip'
           unzip -o build-wrapper.zip -d $HOME/.sonar
-          curl -sSLo sonar-scanner.zip https://sonarsource.com
+
+          curl -sSLo sonar-scanner.zip 'https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-6.2.1.4610-linux-x64.zip'
           unzip -o sonar-scanner.zip -d $HOME/.sonar
+
           echo "$HOME/.sonar/build-wrapper-linux-x86" >> $GITHUB_PATH
           echo "$HOME/.sonar/sonar-scanner-6.2.1.4610-linux-x64/bin" >> $GITHUB_PATH
 
       - name: Configure and Build with Build Wrapper
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
           build-wrapper-linux-x86-64 --out-dir bw-output cmake --build build
 
       - name: Run SonarQube Scanner
@@ -45,4 +47,4 @@ jobs:
             -Dsonar.organization=unrealsaw-lang \
             -Dsonar.projectKey=unrealsaw-lang_Course_proj \
             -Dsonar.sources=. \
-            -Dsonar.cfamily.compile-commands=bw-output/compile_commands.json
+            -Dsonar.cfamily.build-wrapper-output=bw-output
