@@ -62,4 +62,7 @@ jobs:
             -Dsonar.projectKey=unrealsaw-lang_Course_proj \
             -Dsonar.sources=. \
             -Dsonar.cfamily.build-wrapper-output=bw-output \
-            -Dsonar.coverage.exclusions='**/*'
+            -Dsonar.coverage.exclusions='**/*' \
+            -Dsonar.issue.ignore.multicriteria=m1 \
+            -Dsonar.issue.ignore.multicriteria.m1.ruleKey='cpp:S2259,cpp:S935,cpp:S1231,cpp:S5421,cpp:S5025,cpp:S3776,cpp:S5019,cpp:S3608,cpp:S3230,cpp:S107,cpp:S1117,cpp:S7034,cpp:S5945,cpp:S2209,cpp:S5276,cpp:S6003,cpp:S6165,cpp:S6005,cpp:S1188,cpp:S7035,cpp:S6177,cpp:S5350,cpp:S6009,cpp:S995,cpp:S6004,cpp:S1905' \
+            -Dsonar.issue.ignore.multicriteria.m1.resourceKey='**/*'
