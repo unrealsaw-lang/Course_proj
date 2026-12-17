@@ -29,6 +29,7 @@ public:
 
     int getId() const { return id; }
     void setId(int newId) { id = newId; }
+    void setReceiver(Person *newReceiver) { receiver = newReceiver; }
 
     Date getDeadline() const { return deadline; }
     Date getOrderDate() const { return orderDate; }

@@ -29,6 +29,7 @@ namespace {
 constexpr int kMinBookPages = 49;
 constexpr int kDefaultArticlePages = 1;
 constexpr int kDefaultMagazineIssue = 1;
+constexpr int kDefaultWorkYear = 2026;
 
 void logStorageError(std::string_view tag, std::string_view message) {
     FileManager::logInfo(std::string(tag), std::format("[ERROR] {}", message));
@@ -87,14 +88,37 @@ StoredWork workFromJson(const QJsonObject &obj) {
     w.type = obj.value(QStringLiteral("type")).toString(QStringLiteral("Book")).toStdString();
     w.title = obj.value(QStringLiteral("title")).toString().trimmed().toStdString();
     w.genre = obj.value(QStringLiteral("genre")).toString(QStringLiteral("Общее")).trimmed().toStdString();
-    w.pages = obj.value(QStringLiteral("pages")).toInt(1);
-    w.year = obj.value(QStringLiteral("year")).toInt(2026);
-    w.extraInt = obj.value(QStringLiteral("extraInt")).toInt(1);
+    w.pages = obj.value(QStringLiteral("pages")).toInt(kDefaultArticlePages);
+    w.year = obj.value(QStringLiteral("year")).toInt(kDefaultWorkYear);
+    w.extraInt = obj.value(QStringLiteral("extraInt")).toInt(kDefaultMagazineIssue);
     w.price = obj.value(QStringLiteral("price")).toDouble(-1.0);
     w.pageFormat = Item::pageFormatFromString(obj.value(QStringLiteral("pageFormat")).toString().toStdString());
     w.authorLogin = obj.value(QStringLiteral("authorLogin")).toString().trimmed().toStdString();
     w.attachments = attachmentsFromJson(obj);
     return w;
+}
+
+bool writeWorksList(const std::vector<StoredWork> &list, bool logErrors) {
+    QJsonArray arr;
+    for (const StoredWork &item : list) {
+        arr.append(workToJson(item));
+    }
+
+    QSaveFile saveFile(QString::fromStdString(WorkStorage::getWorksFilePath()));
+    if (!saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        if (logErrors) {
+            logStorageError("WORK_STORAGE", "Не удалось открыть works.json для записи");
+        }
+        return false;
+    }
+    saveFile.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
+    if (!saveFile.commit()) {
+        if (logErrors) {
+            logStorageError("WORK_STORAGE", "Не удалось сохранить works.json");
+        }
+        return false;
+    }
+    return true;
 }
 
 Author *resolveAuthor(Publisher &publisher, std::string_view authorLogin) {
@@ -110,9 +134,9 @@ Author *resolveAuthor(Publisher &publisher, std::string_view authorLogin) {
 
 std::unique_ptr<Item> buildStoredItem(const StoredWork &work, Author *author, Publisher &publisher) {
     const std::string genre = work.genre.empty() ? std::string("Общее") : work.genre;
-    const int pages = std::max(1, work.pages);
-    const int year = (work.year > 0) ? work.year : 2026;
-    const int extra = std::max(1, work.extraInt);
+    const int pages = std::max(kDefaultArticlePages, work.pages);
+    const int year = (work.year > 0) ? work.year : kDefaultWorkYear;
+    const int extra = std::max(kDefaultMagazineIssue, work.extraInt);
 
     if (work.type == "Article") {
         return std::make_unique<Article>(
@@ -133,6 +157,41 @@ bool isDuplicateWork(const Publisher &publisher, const StoredWork &work, std::st
                && existing->getTitle() == resolvedTitle
                && existing->getYear() == work.year;
     });
+}
+
+std::string loginOfAuthor(const Author *authorPtr) {
+    if (authorPtr != nullptr && authorPtr->getAuth() != nullptr) {
+        return authorPtr->getAuth()->getLogin();
+    }
+    return {};
+}
+
+StoredWork makeStoredWork(const Item &item) {
+    StoredWork w;
+    w.id = item.getId();
+    w.title = item.getTitle();
+    w.genre = item.getGenre();
+    w.pages = item.getPages();
+    w.year = item.getYear();
+    w.price = item.hasCustomPrice() ? item.getCustomPrice() : -1.0;
+    w.pageFormat = item.getPageFormat();
+    w.attachments = item.getAttachments();
+
+    if (const auto *book = dynamic_cast<const Book *>(&item)) {
+        w.type = "Book";
+        w.extraInt = kDefaultMagazineIssue;
+        w.authorLogin = loginOfAuthor(book->getAuthor());
+    } else if (const auto *art = dynamic_cast<const Article *>(&item)) {
+        w.type = "Article";
+        w.extraInt = art->getVolumes();
+        w.authorLogin = loginOfAuthor(art->getAuthor());
+    } else if (const auto *mag = dynamic_cast<const Magazine *>(&item)) {
+        w.type = "Magazine";
+        w.extraInt = mag->getIssue();
+    } else {
+        w.type = "Custom";
+    }
+    return w;
 }
 
 } // namespace
@@ -221,19 +280,7 @@ bool WorkStorage::saveWork(const StoredWork &work) {
         list.push_back(std::move(copy));
     }
 
-    QJsonArray arr;
-    for (const StoredWork &item : list) {
-        arr.append(workToJson(item));
-    }
-
-    QSaveFile saveFile(QString::fromStdString(getWorksFilePath()));
-    if (!saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        logStorageError("WORK_STORAGE", "Не удалось открыть works.json для записи");
-        return false;
-    }
-    saveFile.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
-    if (!saveFile.commit()) {
-        logStorageError("WORK_STORAGE", "Не удалось сохранить works.json");
+    if (!writeWorksList(list, true)) {
         return false;
     }
 
@@ -255,17 +302,7 @@ bool WorkStorage::removeWork(int workId, const std::string &title) {
         return false;
     }
 
-    QJsonArray arr;
-    for (const StoredWork &item : list) {
-        arr.append(workToJson(item));
-    }
-
-    QSaveFile saveFile(QString::fromStdString(getWorksFilePath()));
-    if (!saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        return false;
-    }
-    saveFile.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
-    return saveFile.commit();
+    return writeWorksList(list, false);
 }
 
 void WorkStorage::loadWorks(Publisher &publisher) {
@@ -312,45 +349,8 @@ void WorkStorage::syncFromPublisher(const Publisher &publisher) {
         if (itemPtr == nullptr) {
             continue;
         }
-        StoredWork w;
-        w.id = itemPtr->getId();
-        w.title = itemPtr->getTitle();
-        w.genre = itemPtr->getGenre();
-        w.pages = itemPtr->getPages();
-        w.year = itemPtr->getYear();
-        w.price = itemPtr->hasCustomPrice() ? itemPtr->getCustomPrice() : -1.0;
-        w.pageFormat = itemPtr->getPageFormat();
-        w.attachments = itemPtr->getAttachments();
-
-        if (const auto *book = dynamic_cast<const Book *>(itemPtr)) {
-            w.type = "Book";
-            w.extraInt = 1;
-            if (book->getAuthor() != nullptr && book->getAuthor()->getAuth() != nullptr) {
-                w.authorLogin = book->getAuthor()->getAuth()->getLogin();
-            }
-        } else if (const auto *art = dynamic_cast<const Article *>(itemPtr)) {
-            w.type = "Article";
-            w.extraInt = art->getVolumes();
-            if (art->getAuthor() != nullptr && art->getAuthor()->getAuth() != nullptr) {
-                w.authorLogin = art->getAuthor()->getAuth()->getLogin();
-            }
-        } else if (const auto *mag = dynamic_cast<const Magazine *>(itemPtr)) {
-            w.type = "Magazine";
-            w.extraInt = mag->getIssue();
-        } else {
-            w.type = "Custom";
-        }
-        list.push_back(std::move(w));
+        list.push_back(makeStoredWork(*itemPtr));
     }
 
-    QJsonArray arr;
-    for (const StoredWork &item : list) {
-        arr.append(workToJson(item));
-    }
-
-    QSaveFile saveFile(QString::fromStdString(getWorksFilePath()));
-    if (saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        saveFile.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
-        (void)saveFile.commit();
-    }
+    (void)writeWorksList(list, false);
 }

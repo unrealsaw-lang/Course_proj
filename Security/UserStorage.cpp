@@ -85,6 +85,29 @@ StoredUser userFromJson(const QJsonObject &obj) {
     return u;
 }
 
+bool writeUsersList(const std::vector<StoredUser> &list, bool logErrors) {
+    QJsonArray arr;
+    for (const StoredUser &item : list) {
+        arr.append(userToJson(item));
+    }
+
+    QSaveFile saveFile(QString::fromStdString(UserStorage::getUsersFilePath()));
+    if (!saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        if (logErrors) {
+            logStorageError("USER_STORAGE", "Не удалось открыть users.json для записи");
+        }
+        return false;
+    }
+    saveFile.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
+    if (!saveFile.commit()) {
+        if (logErrors) {
+            logStorageError("USER_STORAGE", "Не удалось сохранить users.json");
+        }
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 std::string UserStorage::getUsersFilePath() {
@@ -153,19 +176,7 @@ bool UserStorage::saveUser(const StoredUser &user) {
         list.push_back(user);
     }
 
-    QJsonArray arr;
-    for (const StoredUser &item : list) {
-        arr.append(userToJson(item));
-    }
-
-    QSaveFile saveFile(QString::fromStdString(getUsersFilePath()));
-    if (!saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        logStorageError("USER_STORAGE", "Не удалось открыть users.json для записи");
-        return false;
-    }
-    saveFile.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
-    if (!saveFile.commit()) {
-        logStorageError("USER_STORAGE", "Не удалось сохранить users.json");
+    if (!writeUsersList(list, true)) {
         return false;
     }
 
@@ -186,17 +197,7 @@ bool UserStorage::removeUser(std::string_view login) {
         return false;
     }
 
-    QJsonArray arr;
-    for (const StoredUser &item : list) {
-        arr.append(userToJson(item));
-    }
-
-    QSaveFile saveFile(QString::fromStdString(getUsersFilePath()));
-    if (!saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        return false;
-    }
-    saveFile.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
-    return saveFile.commit();
+    return writeUsersList(list, false);
 }
 
 void UserStorage::loadUsers(Publisher &publisher) {
@@ -261,14 +262,5 @@ void UserStorage::syncFromPublisher(const Publisher &publisher) {
     appendPeople(publisher.getAuthors(), Publisher::AccountRole::Author);
     appendPeople(publisher.getAdmins(), Publisher::AccountRole::Admin);
 
-    QJsonArray arr;
-    for (const StoredUser &item : list) {
-        arr.append(userToJson(item));
-    }
-
-    QSaveFile saveFile(QString::fromStdString(getUsersFilePath()));
-    if (saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        saveFile.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
-        (void)saveFile.commit();
-    }
+    (void)writeUsersList(list, false);
 }

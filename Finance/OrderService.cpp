@@ -1,91 +1,45 @@
 #include "OrderService.h"
 
 #include <algorithm>
-#include <cmath>
 #include <format>
 #include <memory>
-#include <string_view>
+#include <ranges>
+#include <string>
+#include <utility>
 
-#include "OrderStorage.h"
-#include "Article.h"
-#include "Book.h"
+#include "AuthException.h"
 #include "CustomItem.h"
 #include "FileManager.h"
 #include "IdGenerator.h"
 #include "InvalidDataException.h"
-#include "Magazine.h"
 #include "NotFoundException.h"
+#include "OrderException.h"
 #include "Publisher.h"
 
 namespace {
 
-constexpr double kCentsScale = 100.0;
-constexpr double kEpsilon = 1e-9;
-constexpr int kMinBookPages = 49;
+constexpr int kDefaultQuantity = 1;
+constexpr double kZeroPayment = 0.0;
 
-double roundToCents(double value) noexcept {
-    return std::round(value * kCentsScale) / kCentsScale;
+Admin *resolveOrderReceiver(const Collection<Admin *> &admins, Publisher *publisher) {
+    for (Admin *adm : admins.items()) {
+        if (adm != nullptr) {
+            return adm;
+        }
+    }
+    if (publisher != nullptr) {
+        for (Admin *adm : publisher->getAdmins()) {
+            if (adm != nullptr) {
+                return adm;
+            }
+        }
+    }
+    return nullptr;
 }
 
-void appendNotePart(std::string &note, std::string_view part) {
-    if (part.empty()) {
-        return;
-    }
-    if (!note.empty()) {
-        note += ", ";
-    }
-    note += part;
-}
-
-std::string buildOrderNote(const CustomOrderSpec &spec) {
-    using Kind = CustomOrderSpec::Kind;
-    std::string note = spec.comment;
-
-    appendNotePart(note, std::format("Формат: {}", Item::pageFormatToString(spec.pageFormat)));
-    if (spec.kind == Kind::Book || spec.kind == Kind::Custom) {
-        appendNotePart(note, spec.hardBinding ? "Переплет: твердый переплет" : "Переплет: мягкий переплет");
-    }
-    if (spec.glossyCover) {
-        appendNotePart(note, "Глянцевая обложка");
-    }
-    if (spec.twoSided) {
-        appendNotePart(note, "Двусторонняя печать");
-    }
-    if (spec.colorPrint) {
-        appendNotePart(note, "Цветная печать");
-    }
-    return note;
-}
-
-std::unique_ptr<Item> buildOrderItem(const CustomOrderSpec &spec, Publisher &publisher, std::string_view note) {
-    using Kind = CustomOrderSpec::Kind;
-    const int countVal = std::max(1, spec.count);
-    const std::string resolvedField = spec.field.empty()
-                                          ? std::string(spec.kind == Kind::Magazine ? "Периодика" : "Общее")
-                                          : spec.field;
-
-    switch (spec.kind) {
-    case Kind::Book:
-        return std::make_unique<Book>(
-            spec.title, resolvedField, std::max(kMinBookPages, countVal), spec.year, nullptr, &publisher, spec.pageFormat);
-    case Kind::Article:
-        return std::make_unique<Article>(
-            spec.title, resolvedField, 1, spec.year, nullptr, countVal, spec.pageFormat);
-    case Kind::Magazine:
-        return std::make_unique<Magazine>(
-            spec.title, resolvedField, countVal, spec.year, 1, &publisher, spec.pageFormat);
-    case Kind::Custom:
-    default:
-        return std::make_unique<CustomItem>(
-            spec.title, resolvedField, countVal, spec.year,
-            spec.colorPrint, spec.twoSided, std::string(note), spec.pageFormat);
-    }
-}
-
-void ensureSufficientBalance(const Client &client, double chargeAmount) {
-    if (client.getBalance() + kEpsilon < chargeAmount) {
-        throw InvalidDataException("недостаточно средств на балансе клиента");
-    }
+bool isValidSchedule(const OrderSchedule &schedule) noexcept {
+    return schedule.orderDate.year > 0 && schedule.orderDate.month > 0 && schedule.orderDate.day > 0
+           && schedule.deadline.year > 0 && schedule.deadline.month > 0 && schedule.deadline.day > 0;
 }
 
 } // namespace
@@ -100,139 +54,175 @@ OrderService::OrderService(Collection<Order *> &orders,
     , m_attachmentService(attachmentService) {}
 
 Order *OrderService::findOrder(int orderId) const noexcept {
-    return m_orders.findById(orderId);
+    if (orderId <= 0) {
+        return nullptr;
+    }
+    const auto &items = m_orders.items();
+    const auto it = std::ranges::find_if(items, [orderId](const Order *ord) {
+        return ord != nullptr && ord->getId() == orderId;
+    });
+    return (it != items.end()) ? *it : nullptr;
 }
 
 void OrderService::addOrder(Order *orderPtr) {
     if (orderPtr == nullptr) {
         throw InvalidDataException("указатель на заказ пуст");
     }
-    m_orders += orderPtr;
-    if (orderPtr->getId() > 0) {
+    if (orderPtr->getId() <= 0) {
+        IdGenerator::generate(orderPtr);
+    }
+    if (findOrder(orderPtr->getId()) == nullptr) {
+        m_orders += orderPtr;
         m_orders.reindex();
     }
 }
 
 Order *OrderService::createCatalogOrder(const CatalogOrderRequest &req, Publisher &publisher) {
     if (req.client == nullptr) {
-        throw InvalidDataException("указатель на клиента пуст");
+        throw InvalidDataException("клиент заказа не указан");
     }
-    Item *foundItem = m_catalogService.findItem(req.itemId);
-    if (foundItem == nullptr) {
+    if (req.itemId <= 0) {
+        throw InvalidDataException("некорректный идентификатор издания");
+    }
+    const int qty = (req.quantity > 0) ? req.quantity : kDefaultQuantity;
+    if (!isValidSchedule(req.schedule)) {
+        throw InvalidDataException("некорректные даты оформления или срока выполнения заказа");
+    }
+
+    Item *itemPtr = m_catalogService.findItem(req.itemId);
+    if (itemPtr == nullptr) {
         throw NotFoundException(std::format("издание с id {} не найдено", req.itemId));
     }
 
-    const int qty = std::max(1, req.quantity);
-    const double chargeAmount = roundToCents(foundItem->calculatePrice() * static_cast<double>(qty));
-    ensureSufficientBalance(*req.client, chargeAmount);
+    Admin *receiver = resolveOrderReceiver(m_admins, &publisher);
+    const double totalCost = itemPtr->calculatePrice() * static_cast<double>(qty);
 
-    req.client->withdraw(chargeAmount);
-    try {
-        Person *receiver = m_admins.empty() ? nullptr : m_admins[0];
-        auto newOrder = std::make_unique<Order>(
-            req.schedule.deadline, foundItem, req.client, receiver, req.schedule.orderDate);
-        IdGenerator::generate(newOrder.get());
-        newOrder->setPayment(chargeAmount);
-        newOrder->setStatus(OrderStatus::Paid);
+    auto orderPtr = std::make_unique<Order>(
+        req.schedule.deadline, itemPtr, req.client, receiver, req.schedule.orderDate);
+    IdGenerator::generate(orderPtr.get());
+    orderPtr->setPayment(totalCost);
+    orderPtr->setStatus(OrderStatus::Created);
 
-        Order *rawOrder = newOrder.get();
-        req.client->addOrder(rawOrder);
-        addOrder(newOrder.release());
+    Order *rawOrder = orderPtr.get();
+    addOrder(orderPtr.release());
+    req.client->addOrder(rawOrder);
 
-        FileManager::logInfo(
-            "ORDER",
-            std::format("Создан и оплачен заказ из каталога ID={} (издание: {}, тираж: {}, сумма: {:.2f} BYN)",
-                        rawOrder->getId(), foundItem->getTitle(), qty, chargeAmount));
-
-        OrderStorage().syncFromPublisher(publisher);
-        return rawOrder;
-    } catch (...) {
-        req.client->deposit(chargeAmount);
-        throw;
-    }
+    FileManager::logInfo("ORDERS", std::format("Создан заказ по каталогу ID={}, клиент ID={}",
+                                              rawOrder->getId(), req.client->getId()));
+    return rawOrder;
 }
 
 Order *OrderService::createCustomOrder(const CustomOrderRequest &req, Publisher &publisher) {
     if (req.client == nullptr) {
-        throw InvalidDataException("указатель на клиента пуст");
+        throw InvalidDataException("клиент заказа не указан");
     }
     if (req.spec.title.empty()) {
-        throw InvalidDataException("название издания не должно быть пустым");
+        throw InvalidDataException("название заказного издания не должно быть пустым");
+    }
+    if (!isValidSchedule(req.schedule)) {
+        throw InvalidDataException("некорректные даты оформления или срока выполнения заказа");
     }
 
-    const double chargeAmount = roundToCents(m_catalogService.calculateCustomPrice(req.spec, publisher));
-    ensureSufficientBalance(*req.client, chargeAmount);
+    const std::string publisherName = publisher.getName().empty()
+                                          ? std::string("Издательство")
+                                          : publisher.getName();
+    const double price = m_catalogService.calculateCustomPrice(req.spec, publisher);
 
-    const std::string note = buildOrderNote(req.spec);
-    auto orderItem = buildOrderItem(req.spec, publisher, note);
-    orderItem->setCustomPrice(roundToCents(chargeAmount / static_cast<double>(std::max(1, req.spec.quantity))));
-    IdGenerator::generate(orderItem.get());
+    const std::string genre = req.spec.field.empty() ? std::string("Общее") : req.spec.field;
+    const int pages = std::max(1, req.spec.count);
+    const int year = (req.spec.year > 0) ? req.spec.year : req.schedule.orderDate.year;
 
-    req.client->withdraw(chargeAmount);
-    try {
-        Person *receiver = m_admins.empty() ? nullptr : m_admins[0];
-        auto ord = std::make_unique<Order>(
-            req.schedule.deadline, orderItem.get(), req.client, receiver, req.schedule.orderDate);
-        IdGenerator::generate(ord.get());
-        ord->setPayment(chargeAmount);
-        ord->setStatus(OrderStatus::Paid);
+    auto customPtr = std::make_unique<CustomItem>(
+        req.spec.title,
+        genre,
+        pages,
+        year,
+        req.spec.colorPrint,
+        req.spec.twoSided,
+        req.spec.comment,
+        req.spec.pageFormat);
+    IdGenerator::generate(customPtr.get());
+    customPtr->setCustomPrice(price);
 
-        Order *rawOrder = ord.get();
-        req.client->addOrder(rawOrder);
-        addOrder(ord.release());
-        (void)orderItem.release();
+    Item *rawItem = customPtr.get();
+    m_catalogService.publish(customPtr.release(), publisherName);
 
-        for (const auto &att : req.files) {
-            m_attachmentService.attachToOrder(AttachmentRequest{
-                                                                rawOrder->getId(), att.fileName, att.filePath, att.sizeBytes});
-        }
+    Admin *receiver = resolveOrderReceiver(m_admins, &publisher);
+    auto orderPtr = std::make_unique<Order>(
+        req.schedule.deadline, rawItem, req.client, receiver, req.schedule.orderDate);
+    IdGenerator::generate(orderPtr.get());
+    orderPtr->setPayment(price);
+    orderPtr->setStatus(OrderStatus::Created);
 
-        FileManager::logInfo(
-            "ORDER",
-            std::format("Создан заказ ID={} («{}», сумма: {:.2f} BYN)",
-                        rawOrder->getId(), req.spec.title, chargeAmount));
-        OrderStorage().syncFromPublisher(publisher);
-        return rawOrder;
-    } catch (...) {
-        req.client->deposit(chargeAmount);
-        throw;
+    Order *rawOrder = orderPtr.get();
+    addOrder(orderPtr.release());
+    req.client->addOrder(rawOrder);
+
+    for (const OrderAttachmentInput &file : req.files) {
+        m_attachmentService.attachToOrder(
+            AttachmentRequest{rawOrder->getId(), file.fileName, file.filePath, file.sizeBytes});
     }
+
+    FileManager::logInfo("ORDERS", std::format("Создан индивидуальный заказ ID={}, издание ID={}",
+                                              rawOrder->getId(), rawItem->getId()));
+    return rawOrder;
 }
 
 void OrderService::completeOrder(int orderId, Admin *adminPtr, Publisher *publisher) {
-    Order *orderPtr = findOrder(orderId);
-    if (orderPtr == nullptr) {
+    if (adminPtr == nullptr) {
+        throw AuthException("выполнять заказы может только администратор");
+    }
+    Order *ord = findOrder(orderId);
+    if (ord == nullptr) {
         throw NotFoundException(std::format("заказ с id {} не найден", orderId));
     }
-    orderPtr->complete(orderPtr->getItem());
-    if (adminPtr != nullptr) {
-        adminPtr->addOrder(orderPtr);
+    if (ord->getStatus() == OrderStatus::Done) {
+        throw OrderException("заказ уже выполнен");
     }
-    if (publisher != nullptr) {
-        OrderStorage().syncFromPublisher(*publisher);
+    if (ord->getStatus() == OrderStatus::Cancelled) {
+        throw OrderException("нельзя выполнить отменённый заказ");
     }
-    FileManager::logInfo("ORDER", std::format("Выполнен заказ ID={}", orderId));
-}
 
-void OrderService::cancelOrder(int orderId, Admin *adminPtr, Publisher *publisher) {
-    Order *orderPtr = findOrder(orderId);
-    if (orderPtr == nullptr) {
-        throw NotFoundException(std::format("заказ с id {} не найден", orderId));
-    }
-    const OrderStatus prevStatus = orderPtr->getStatus();
-    orderPtr->cancel();
-
-    if (prevStatus == OrderStatus::Paid && orderPtr->getPayment() > 0.0) {
-        if (auto *clientPayer = dynamic_cast<Client *>(orderPtr->getPayer())) {
-            clientPayer->deposit(roundToCents(orderPtr->getPayment()));
+    const double amount = ord->getPayment();
+    if (amount > kZeroPayment && ord->getStatus() != OrderStatus::Paid) {
+        if (auto *client = dynamic_cast<Client *>(ord->getPayer())) {
+            client->withdraw(amount);
+        }
+        if (publisher != nullptr) {
+            publisher->setItemPrice(
+                (ord->getItem() != nullptr) ? ord->getItem()->getId() : 0,
+                (ord->getItem() != nullptr) ? ord->getItem()->calculatePrice() : amount);
         }
     }
 
-    if (adminPtr != nullptr) {
-        adminPtr->addOrder(orderPtr);
+    ord->setStatus(OrderStatus::Done);
+    FileManager::logInfo("ORDERS", std::format("Заказ ID={} выполнен администратором ID={}",
+                                              orderId, adminPtr->getId()));
+}
+
+void OrderService::cancelOrder(int orderId, Admin *adminPtr, Publisher * /*publisher*/) {
+    if (adminPtr == nullptr) {
+        throw AuthException("отменять заказы может только администратор");
     }
-    if (publisher != nullptr) {
-        OrderStorage().syncFromPublisher(*publisher);
+    Order *ord = findOrder(orderId);
+    if (ord == nullptr) {
+        throw NotFoundException(std::format("заказ с id {} не найден", orderId));
     }
-    FileManager::logInfo("ORDER", std::format("Отменён заказ ID={}", orderId));
+    if (ord->getStatus() == OrderStatus::Done) {
+        throw OrderException("нельзя отменить уже выполненный заказ");
+    }
+    if (ord->getStatus() == OrderStatus::Cancelled) {
+        throw OrderException("заказ уже отменён");
+    }
+
+    const double amount = ord->getPayment();
+    if (amount > kZeroPayment && ord->getStatus() == OrderStatus::Paid) {
+        if (auto *client = dynamic_cast<Client *>(ord->getPayer())) {
+            client->deposit(amount);
+        }
+    }
+
+    ord->setStatus(OrderStatus::Cancelled);
+    FileManager::logInfo("ORDERS", std::format("Заказ ID={} отменён администратором ID={}",
+                                              orderId, adminPtr->getId()));
 }

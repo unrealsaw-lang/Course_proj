@@ -66,6 +66,7 @@ QString statusToString(OrderStatus status) noexcept {
     case OrderStatus::Cancelled:
         return QStringLiteral("Cancelled");
     }
+    return QStringLiteral("Created");
 }
 
 OrderStatus statusFromString(std::string_view raw) noexcept {
@@ -115,34 +116,50 @@ std::vector<AttachedFile> attachmentsFromJson(const QJsonObject &obj) {
     return result;
 }
 
-QJsonObject orderToJson(const StoredOrder &o) {
+QJsonObject orderToJson(const StoredOrder &item) {
     QJsonObject obj;
-    obj[QStringLiteral("id")] = o.id;
-    obj[QStringLiteral("orderDate")] = QString::fromStdString(o.orderDate);
-    obj[QStringLiteral("deadline")] = QString::fromStdString(o.deadline);
-    obj[QStringLiteral("status")] = QString::fromStdString(o.status);
-    obj[QStringLiteral("payment")] = o.payment;
-
-    obj[QStringLiteral("payerId")] = o.payerId;
-    obj[QStringLiteral("payerLogin")] = QString::fromStdString(o.payerLogin);
-    obj[QStringLiteral("receiverId")] = o.receiverId;
-    obj[QStringLiteral("receiverLogin")] = QString::fromStdString(o.receiverLogin);
-
-    obj[QStringLiteral("itemId")] = o.itemId;
-    obj[QStringLiteral("itemTitle")] = QString::fromStdString(o.itemTitle);
-    obj[QStringLiteral("itemType")] = QString::fromStdString(o.itemType);
-    obj[QStringLiteral("itemGenre")] = QString::fromStdString(o.itemGenre);
-    obj[QStringLiteral("itemPages")] = o.itemPages;
-    obj[QStringLiteral("itemYear")] = o.itemYear;
-    obj[QStringLiteral("itemExtraInt")] = o.itemExtraInt;
-    obj[QStringLiteral("itemPrice")] = o.itemPrice;
-    obj[QStringLiteral("itemPageFormat")] = QString::fromStdString(Item::pageFormatToString(o.itemPageFormat));
-    obj[QStringLiteral("itemColorPrint")] = o.itemColorPrint;
-    obj[QStringLiteral("itemTwoSided")] = o.itemTwoSided;
-    obj[QStringLiteral("itemNote")] = QString::fromStdString(o.itemNote);
-
-    obj[QStringLiteral("attachments")] = attachmentsToJson(o.attachments);
+    obj[QStringLiteral("id")] = item.id;
+    obj[QStringLiteral("orderDate")] = QString::fromStdString(item.orderDate);
+    obj[QStringLiteral("deadline")] = QString::fromStdString(item.deadline);
+    obj[QStringLiteral("status")] = QString::fromStdString(item.status);
+    obj[QStringLiteral("payment")] = item.payment;
+    obj[QStringLiteral("payerId")] = item.payerId;
+    obj[QStringLiteral("payerLogin")] = QString::fromStdString(item.payerLogin);
+    obj[QStringLiteral("receiverId")] = item.receiverId;
+    obj[QStringLiteral("receiverLogin")] = QString::fromStdString(item.receiverLogin);
+    obj[QStringLiteral("itemId")] = item.itemId;
+    obj[QStringLiteral("itemTitle")] = QString::fromStdString(item.itemTitle);
+    obj[QStringLiteral("itemType")] = QString::fromStdString(item.itemType);
+    obj[QStringLiteral("itemGenre")] = QString::fromStdString(item.itemGenre);
+    obj[QStringLiteral("itemPages")] = item.itemPages;
+    obj[QStringLiteral("itemYear")] = item.itemYear;
+    obj[QStringLiteral("itemExtraInt")] = item.itemExtraInt;
+    obj[QStringLiteral("itemPrice")] = item.itemPrice;
+    obj[QStringLiteral("itemPageFormat")] = QString::fromStdString(Item::pageFormatToString(item.itemPageFormat));
+    obj[QStringLiteral("itemColorPrint")] = item.itemColorPrint;
+    obj[QStringLiteral("itemTwoSided")] = item.itemTwoSided;
+    obj[QStringLiteral("itemNote")] = QString::fromStdString(item.itemNote);
+    obj[QStringLiteral("attachments")] = attachmentsToJson(item.attachments);
     return obj;
+}
+
+bool writeOrdersArray(const std::vector<StoredOrder> &list) {
+    QJsonArray arr;
+    for (const StoredOrder &item : list) {
+        arr.append(orderToJson(item));
+    }
+
+    QSaveFile saveFile(QString::fromStdString(OrderStorage::getOrdersFilePath()));
+    if (!saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        logStorageError("ORDER_STORAGE", "Не удалось открыть orders.json для записи");
+        return false;
+    }
+    saveFile.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
+    if (!saveFile.commit()) {
+        logStorageError("ORDER_STORAGE", "Не удалось сохранить orders.json");
+        return false;
+    }
+    return true;
 }
 
 StoredOrder orderFromJson(const QJsonObject &obj) {
@@ -385,19 +402,7 @@ bool OrderStorage::saveOrder(const StoredOrder &order) {
         list.push_back(std::move(copy));
     }
 
-    QJsonArray arr;
-    for (const StoredOrder &item : list) {
-        arr.append(orderToJson(item));
-    }
-
-    QSaveFile saveFile(QString::fromStdString(getOrdersFilePath()));
-    if (!saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        logStorageError("ORDER_STORAGE", "Не удалось открыть orders.json для записи");
-        return false;
-    }
-    saveFile.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
-    if (!saveFile.commit()) {
-        logStorageError("ORDER_STORAGE", "Не удалось сохранить orders.json");
+    if (!writeOrdersArray(list)) {
         return false;
     }
 
@@ -418,17 +423,7 @@ bool OrderStorage::removeOrder(int orderId) {
         return false;
     }
 
-    QJsonArray arr;
-    for (const StoredOrder &item : list) {
-        arr.append(orderToJson(item));
-    }
-
-    QSaveFile saveFile(QString::fromStdString(getOrdersFilePath()));
-    if (!saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        return false;
-    }
-    saveFile.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
-    return saveFile.commit();
+    return writeOrdersArray(list);
 }
 
 void OrderStorage::loadOrders(Publisher &publisher) {
@@ -487,14 +482,5 @@ void OrderStorage::syncFromPublisher(const Publisher &publisher) {
         list.push_back(makeStoredOrder(*ordPtr));
     }
 
-    QJsonArray arr;
-    for (const StoredOrder &item : list) {
-        arr.append(orderToJson(item));
-    }
-
-    QSaveFile saveFile(QString::fromStdString(getOrdersFilePath()));
-    if (saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        saveFile.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
-        (void)saveFile.commit();
-    }
+    (void)writeOrdersArray(list);
 }

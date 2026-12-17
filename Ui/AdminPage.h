@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include <QList>
 #include <QMainWindow>
 #include <QMap>
@@ -17,12 +19,20 @@ class AdminWindow;
 class Admin;
 class Item;
 class Person;
+class QPushButton;
 class QWidget;
 
 class AdminWindow : public QMainWindow {
     Q_OBJECT
 
 public:
+    enum class AdminTabIndex : int {
+        Orders = 0,
+        Catalog = 1,
+        Users = 2,
+        Profile = 3
+    };
+
     explicit AdminWindow(Publisher &publisher, Admin *admin, QWidget *parent = nullptr);
     ~AdminWindow() override;
 
@@ -42,6 +52,7 @@ private:
     void applyRolePermissions();
     void bindSignals();
     void switchPage(int pageIndex);
+    void bindNavTab(QPushButton *btn, AdminTabIndex tab, const std::function<void()> &refreshFn);
 
     void refreshOrders();
     void refreshCatalog(const QString &filter = QString());

@@ -47,27 +47,32 @@ constexpr int kMaxYear = 2027;
 constexpr int kDefaultYear = 2026;
 constexpr int kMaxPrice = 1000000;
 constexpr int kStagesCount = 3;
+constexpr int kTabsCount = 4;
 
 constexpr int kOrderNumCol = 0;
+constexpr int kOrderTitleCol = 1;
+constexpr int kOrderStatusCol = 2;
+constexpr int kOrderDeadlineCol = 3;
+constexpr int kOrderPaymentCol = 4;
 constexpr int kOrderDetailsCol = 5;
 constexpr int kOrderCancelCol = 6;
 
+constexpr int kCatalogTitleCol = 0;
+constexpr int kCatalogTypeCol = 1;
 constexpr int kCatalogPriceCol = 2;
 constexpr int kCatalogFilesCol = 3;
 constexpr int kCatalogDetailsCol = 4;
 constexpr int kCatalogDeleteCol = 5;
 
+constexpr int kUserNumCol = 0;
+constexpr int kUserRoleCol = 1;
+constexpr int kUserNameCol = 2;
+constexpr int kUserLoginCol = 3;
+constexpr int kUserStatusCol = 4;
 constexpr int kUserActionCol = 5;
 
 constexpr int kProfileLabelCol = 0;
 constexpr int kProfileValueCol = 1;
-
-enum class AdminTabIndex : int {
-    Orders = 0,
-    Catalog = 1,
-    Users = 2,
-    Profile = 3
-};
 
 enum class AdminProfileRow : int {
     Login = 0,
@@ -78,6 +83,17 @@ enum class AdminProfileRow : int {
 };
 
 const QString kPasswordMask = QStringLiteral("********");
+
+QString resolveAdminRoleLabel(const Person *personPtr) {
+    if (const auto *adm = dynamic_cast<const Admin *>(personPtr)) {
+        return adm->isChief() ? QStringLiteral("Главный администратор")
+                              : QStringLiteral("Администратор");
+    }
+    if (dynamic_cast<const Author *>(personPtr) != nullptr) {
+        return QStringLiteral("Автор");
+    }
+    return QStringLiteral("Пользователь");
+}
 
 } // namespace
 
@@ -140,39 +156,33 @@ void AdminWindow::switchPage(int pageIndex) {
         ui->m_stack->setCurrentIndex(pageIndex);
     }
     QPushButton *const tabs[] = {
-                                 ui->btnExecution, ui->btnCatalog, ui->btnUsers, ui->btnProfile};
-    for (int i = 0; i < 4; ++i) {
+        ui->btnExecution, ui->btnCatalog, ui->btnUsers, ui->btnProfile};
+    for (int i = 0; i < kTabsCount; ++i) {
         if (tabs[i] != nullptr) {
             tabs[i]->setChecked(i == pageIndex);
         }
     }
 }
 
+void AdminWindow::bindNavTab(QPushButton *btn, AdminTabIndex tab, const std::function<void()> &refreshFn) {
+    if (btn == nullptr) {
+        return;
+    }
+    const int pageIdx = std::to_underlying(tab);
+    connect(btn, &QPushButton::clicked, this, [this, pageIdx, refreshFn]() {
+        refreshFn();
+        switchPage(pageIdx);
+    });
+}
+
 void AdminWindow::bindSignals() {
-    if (ui->btnExecution != nullptr) {
-        connect(ui->btnExecution, &QPushButton::clicked, this, [this]() {
-            refreshOrders();
-            switchPage(std::to_underlying(AdminTabIndex::Orders));
-        });
-    }
-    if (ui->btnCatalog != nullptr) {
-        connect(ui->btnCatalog, &QPushButton::clicked, this, [this]() {
-            refreshCatalog((ui->catalogSearch != nullptr) ? ui->catalogSearch->text() : QString());
-            switchPage(std::to_underlying(AdminTabIndex::Catalog));
-        });
-    }
-    if (ui->btnUsers != nullptr) {
-        connect(ui->btnUsers, &QPushButton::clicked, this, [this]() {
-            refreshUsers();
-            switchPage(std::to_underlying(AdminTabIndex::Users));
-        });
-    }
-    if (ui->btnProfile != nullptr) {
-        connect(ui->btnProfile, &QPushButton::clicked, this, [this]() {
-            refreshProfile();
-            switchPage(std::to_underlying(AdminTabIndex::Profile));
-        });
-    }
+    bindNavTab(ui->btnExecution, AdminTabIndex::Orders, [this]() { refreshOrders(); });
+    bindNavTab(ui->btnCatalog, AdminTabIndex::Catalog, [this]() {
+        refreshCatalog((ui->catalogSearch != nullptr) ? ui->catalogSearch->text() : QString());
+    });
+    bindNavTab(ui->btnUsers, AdminTabIndex::Users, [this]() { refreshUsers(); });
+    bindNavTab(ui->btnProfile, AdminTabIndex::Profile, [this]() { refreshProfile(); });
+
     if (ui->btnLogout != nullptr) {
         connect(ui->btnLogout, &QPushButton::clicked, this, [this]() {
             m_uiService.switchToLoginWindow(this);
@@ -273,14 +283,11 @@ void AdminWindow::loadStagesForOrder(Order *ord) {
             states[i] = saved[i];
         }
     }
-    if (ui->execStage1Check != nullptr) {
-        ui->execStage1Check->setChecked(states[0]);
-    }
-    if (ui->execStage2Check != nullptr) {
-        ui->execStage2Check->setChecked(states[1]);
-    }
-    if (ui->execStage3Check != nullptr) {
-        ui->execStage3Check->setChecked(states[2]);
+    QCheckBox *const checks[] = {ui->execStage1Check, ui->execStage2Check, ui->execStage3Check};
+    for (int i = 0; i < kStagesCount; ++i) {
+        if (checks[i] != nullptr) {
+            checks[i]->setChecked(states[i]);
+        }
     }
 }
 
@@ -333,11 +340,11 @@ void AdminWindow::refreshOrders() {
         numCell->setData(Qt::UserRole, QVariant::fromValue(ord));
 
         ui->execOrdersTable->insertRow(row);
-        ui->execOrdersTable->setItem(row, 0, numCell);
-        ui->execOrdersTable->setItem(row, 1, new QTableWidgetItem(itemTitle));
-        ui->execOrdersTable->setItem(row, 2, new QTableWidgetItem(m_uiService.orderStatusLabel(ord->getStatus())));
-        ui->execOrdersTable->setItem(row, 3, new QTableWidgetItem(m_uiService.formatDate(ord->getDeadline())));
-        ui->execOrdersTable->setItem(row, 4, new QTableWidgetItem(QString::number(static_cast<double>(ord->getPayment()), 'f', 2)));
+        ui->execOrdersTable->setItem(row, kOrderNumCol, numCell);
+        ui->execOrdersTable->setItem(row, kOrderTitleCol, new QTableWidgetItem(itemTitle));
+        ui->execOrdersTable->setItem(row, kOrderStatusCol, new QTableWidgetItem(m_uiService.orderStatusLabel(ord->getStatus())));
+        ui->execOrdersTable->setItem(row, kOrderDeadlineCol, new QTableWidgetItem(m_uiService.formatDate(ord->getDeadline())));
+        ui->execOrdersTable->setItem(row, kOrderPaymentCol, new QTableWidgetItem(QString::number(static_cast<double>(ord->getPayment()), 'f', 2)));
 
         auto *btnDetails = new QPushButton(QStringLiteral("Подробнее"), ui->execOrdersTable);
         connect(btnDetails, &QPushButton::clicked, this, [this, ord]() { showOrderDialog(ord); });
@@ -391,8 +398,8 @@ void AdminWindow::refreshCatalog(const QString &filter) {
         Item *it = filtered[i];
         const int row = static_cast<int>(i);
         ui->catalogTable->insertRow(row);
-        ui->catalogTable->setItem(row, 0, new QTableWidgetItem(QString::fromStdString(it->getTitle())));
-        ui->catalogTable->setItem(row, 1, new QTableWidgetItem(m_uiService.itemTypeLabel(it)));
+        ui->catalogTable->setItem(row, kCatalogTitleCol, new QTableWidgetItem(QString::fromStdString(it->getTitle())));
+        ui->catalogTable->setItem(row, kCatalogTypeCol, new QTableWidgetItem(m_uiService.itemTypeLabel(it)));
         ui->catalogTable->setItem(row, kCatalogPriceCol,
                                   new QTableWidgetItem(QString::number(it->calculatePrice(), 'f', 2)));
         ui->catalogTable->setItem(row, kCatalogFilesCol,
@@ -429,21 +436,15 @@ void AdminWindow::refreshUsers() {
         const QString loginStr = (p->getAuth() != nullptr)
                                      ? QString::fromStdString(p->getAuth()->getLogin())
                                      : QStringLiteral("-");
-        const QString roleStr = (dynamic_cast<const Admin *>(p) != nullptr)
-                                    ? (dynamic_cast<const Admin *>(p)->isChief()
-                                           ? QStringLiteral("Главный администратор")
-                                           : QStringLiteral("Администратор"))
-                                    : (dynamic_cast<const Author *>(p) != nullptr)
-                                          ? QStringLiteral("Автор")
-                                          : QStringLiteral("Пользователь");
+        const QString roleStr = resolveAdminRoleLabel(p);
         const bool active = !login::deactivatedIds().contains(personId);
 
         ui->usersTable->insertRow(row);
-        ui->usersTable->setItem(row, 0, new QTableWidgetItem(QString::number(num++)));
-        ui->usersTable->setItem(row, 1, new QTableWidgetItem(roleStr));
-        ui->usersTable->setItem(row, 2, new QTableWidgetItem(QString::fromStdString(p->getFullName())));
-        ui->usersTable->setItem(row, 3, new QTableWidgetItem(loginStr));
-        ui->usersTable->setItem(row, 4, new QTableWidgetItem(active ? QStringLiteral("Активен") : QStringLiteral("Отключён")));
+        ui->usersTable->setItem(row, kUserNumCol, new QTableWidgetItem(QString::number(num++)));
+        ui->usersTable->setItem(row, kUserRoleCol, new QTableWidgetItem(roleStr));
+        ui->usersTable->setItem(row, kUserNameCol, new QTableWidgetItem(QString::fromStdString(p->getFullName())));
+        ui->usersTable->setItem(row, kUserLoginCol, new QTableWidgetItem(loginStr));
+        ui->usersTable->setItem(row, kUserStatusCol, new QTableWidgetItem(active ? QStringLiteral("Активен") : QStringLiteral("Отключён")));
 
         auto *btnToggle = new QPushButton(active ? QStringLiteral("Отключить") : QStringLiteral("Включить"),
                                           ui->usersTable);

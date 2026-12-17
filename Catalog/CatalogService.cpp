@@ -81,6 +81,14 @@ std::unique_ptr<Item> buildOrderItem(const CustomOrderSpec &spec, Publisher &pub
     }
 }
 
+void logItemRemoved(int itemId, std::string_view title) {
+    if (title.empty()) {
+        FileManager::logInfo("CATALOG", std::format("Удалено издание ID={}", itemId));
+    } else {
+        FileManager::logInfo("CATALOG", std::format("Удалено издание ID={}: {}", itemId, title));
+    }
+}
+
 } // namespace
 
 CatalogService::CatalogService(Collection<Item *> &catalog) noexcept
@@ -111,7 +119,7 @@ void CatalogService::removeItem(Item *itemPtr) {
     if (!m_catalog.remove(itemPtr)) {
         throw NotFoundException("издание не найдено в каталоге");
     }
-    FileManager::logInfo("CATALOG", std::format("Удалено издание ID={}: {}", itemId, title));
+    logItemRemoved(itemId, title);
 }
 
 void CatalogService::removeItemById(int itemId) {
@@ -120,11 +128,7 @@ void CatalogService::removeItemById(int itemId) {
     if (!m_catalog.removeById(itemId)) {
         throw NotFoundException(std::format("издание с id {} не найдено", itemId));
     }
-    if (title.empty()) {
-        FileManager::logInfo("CATALOG", std::format("Удалено издание ID={}", itemId));
-    } else {
-        FileManager::logInfo("CATALOG", std::format("Удалено издание ID={}: {}", itemId, title));
-    }
+    logItemRemoved(itemId, title);
 }
 
 void CatalogService::setItemPrice(int itemId, double newPrice) {

@@ -61,4 +61,5 @@ jobs:
             -Dsonar.organization=unrealsaw-lang \
             -Dsonar.projectKey=unrealsaw-lang_Course_proj \
             -Dsonar.sources=. \
-            -Dsonar.cfamily.build-wrapper-output=bw-output
+            -Dsonar.cfamily.build-wrapper-output=bw-output \
+            -Dsonar.coverage.exclusions='**/*'

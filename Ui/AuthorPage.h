@@ -46,4 +46,7 @@ private:
 
     static bool confirmAction(QWidget *parent, const QString &title, const QString &text);
     static QString formatWorkInfo(const Item *itemPtr);
+
+    QString currentSearchFilter() const;
+    void openLoginAndClose();
 };

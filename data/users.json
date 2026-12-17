@@ -1,19 +1,8 @@
 [
     {
         "address": "",
-        "adminRole": "Chief",
-        "balance": 0,
-        "displayName": "Иванов",
-        "firstName": "Егор",
-        "lastName": "Алексеевич",
-        "login": "adm",
-        "password": "1234",
-        "role": "Admin"
-    },
-    {
-        "address": "",
         "adminRole": "Regular",
-        "balance": 0,
+        "balance": 100,
         "displayName": "Иван",
         "firstName": "",
         "lastName": "",
@@ -31,5 +20,16 @@
         "login": "author",
         "password": "1234",
         "role": "Author"
+    },
+    {
+        "address": "",
+        "adminRole": "Chief",
+        "balance": 0,
+        "displayName": "Иванов",
+        "firstName": "Егор",
+        "lastName": "Алексеевич",
+        "login": "adm",
+        "password": "1234",
+        "role": "Admin"
     }
 ]

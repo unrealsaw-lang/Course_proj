@@ -127,6 +127,16 @@ void persistWork(const Author &author, const Item &workItem) {
     }
     (void)storage.saveWork(record);
 }
+
+void setProfileCellText(QTableWidget *table, AuthorProfileRow row, const QString &text) {
+    if (table == nullptr) {
+        return;
+    }
+    if (QTableWidgetItem *item = table->item(std::to_underlying(row), kProfileValueColumn)) {
+        item->setText(text);
+    }
+}
+
 } // namespace
 
 AuthorWindow::AuthorWindow(Publisher &publisher, Author *author, QWidget *parent)
@@ -185,11 +195,24 @@ void AuthorWindow::switchPage(int pageIndex) {
     }
 
     if (pageIndex == std::to_underlying(AuthorTabIndex::Works)) {
-        const QString filter = (ui->searchEdit != nullptr) ? ui->searchEdit->text() : QString();
-        refreshWorks(filter);
+        refreshWorks(currentSearchFilter());
     } else if (pageIndex == std::to_underlying(AuthorTabIndex::Profile)) {
         refreshProfile();
     }
+}
+
+QString AuthorWindow::currentSearchFilter() const {
+    if (ui != nullptr && ui->searchEdit != nullptr) {
+        return ui->searchEdit->text();
+    }
+    return QString();
+}
+
+void AuthorWindow::openLoginAndClose() {
+    auto *loginWin = new login(m_publisher);
+    loginWin->show();
+    hide();
+    QTimer::singleShot(0, this, [this]() { deleteLater(); });
 }
 
 void AuthorWindow::bindSignals() {
@@ -207,12 +230,7 @@ void AuthorWindow::bindSignals() {
         });
     }
     if (ui->btnLogout != nullptr) {
-        connect(ui->btnLogout, &QPushButton::clicked, this, [this]() {
-            auto *loginWin = new login(m_publisher);
-            loginWin->show();
-            hide();
-            QTimer::singleShot(0, this, [this]() { deleteLater(); });
-        });
+        connect(ui->btnLogout, &QPushButton::clicked, this, [this]() { openLoginAndClose(); });
     }
 
     if (ui->btnPublishWork != nullptr) {
@@ -285,13 +303,8 @@ void AuthorWindow::beginProfileEdit() {
         return;
     }
     if (m_author != nullptr && m_author->getAuth() != nullptr) {
-        QTableWidgetItem *passItem = ui->profileTable->item(
-            std::to_underlying(AuthorProfileRow::Password),
-            kProfileValueColumn
-            );
-        if (passItem != nullptr) {
-            passItem->setText(QString::fromStdString(m_author->getAuth()->getPassword()));
-        }
+        setProfileCellText(ui->profileTable, AuthorProfileRow::Password,
+                           QString::fromStdString(m_author->getAuth()->getPassword()));
         ui->profileTable->setEditTriggers(
             QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed
             );
@@ -345,13 +358,7 @@ void AuthorWindow::saveProfileChanges() {
     }
 
     ui->profileTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    QTableWidgetItem *passItem = ui->profileTable->item(
-        std::to_underlying(AuthorProfileRow::Password),
-        kProfileValueColumn
-        );
-    if (passItem != nullptr) {
-        passItem->setText(kPasswordMask);
-    }
+    setProfileCellText(ui->profileTable, AuthorProfileRow::Password, kPasswordMask);
     if (ui->bioEdit != nullptr) {
         ui->bioEdit->setReadOnly(true);
     }
@@ -369,10 +376,7 @@ void AuthorWindow::deleteCurrentAuthorAccount() {
         return;
     }
     m_author = nullptr;
-    auto *loginWin = new login(m_publisher);
-    loginWin->show();
-    hide();
-    QTimer::singleShot(0, this, [this]() { deleteLater(); });
+    openLoginAndClose();
 }
 
 void AuthorWindow::showPublishDialog() {
@@ -636,8 +640,7 @@ void AuthorWindow::showPublishDialog() {
         }
 
         m_pendingAttachments.clear();
-        const QString filter = (ui != nullptr && ui->searchEdit != nullptr) ? ui->searchEdit->text() : QString();
-        refreshWorks(filter);
+        refreshWorks(currentSearchFilter());
         QMessageBox::information(&dlg, QStringLiteral("Опубликовано"), QStringLiteral("Работа опубликована в каталоге."));
         dlg.accept();
     });
@@ -760,25 +763,14 @@ void AuthorWindow::refreshProfile() {
         return;
     }
 
-    QString loginText;
-    if (m_author->getAuth() != nullptr) {
-        loginText = QString::fromStdString(m_author->getAuth()->getLogin());
-    }
-    if (QTableWidgetItem *loginItem = ui->profileTable->item(std::to_underlying(AuthorProfileRow::Login), kProfileValueColumn)) {
-        loginItem->setText(loginText);
-    }
-    if (QTableWidgetItem *passItem = ui->profileTable->item(std::to_underlying(AuthorProfileRow::Password), kProfileValueColumn)) {
-        passItem->setText(kPasswordMask);
-    }
-    if (QTableWidgetItem *nameItem = ui->profileTable->item(std::to_underlying(AuthorProfileRow::Name), kProfileValueColumn)) {
-        nameItem->setText(QString::fromStdString(m_author->getName()));
-    }
-    if (QTableWidgetItem *firstItem = ui->profileTable->item(std::to_underlying(AuthorProfileRow::FirstName), kProfileValueColumn)) {
-        firstItem->setText(QString::fromStdString(m_author->getFirstName()));
-    }
-    if (QTableWidgetItem *lastItem = ui->profileTable->item(std::to_underlying(AuthorProfileRow::LastName), kProfileValueColumn)) {
-        lastItem->setText(QString::fromStdString(m_author->getLastName()));
-    }
+    const QString loginText = (m_author->getAuth() != nullptr)
+                                  ? QString::fromStdString(m_author->getAuth()->getLogin())
+                                  : QString();
+    setProfileCellText(ui->profileTable, AuthorProfileRow::Login, loginText);
+    setProfileCellText(ui->profileTable, AuthorProfileRow::Password, kPasswordMask);
+    setProfileCellText(ui->profileTable, AuthorProfileRow::Name, QString::fromStdString(m_author->getName()));
+    setProfileCellText(ui->profileTable, AuthorProfileRow::FirstName, QString::fromStdString(m_author->getFirstName()));
+    setProfileCellText(ui->profileTable, AuthorProfileRow::LastName, QString::fromStdString(m_author->getLastName()));
     if (ui->bioEdit != nullptr) {
         ui->bioEdit->setPlainText(QString::fromStdString(m_author->getBiography()));
     }
@@ -858,6 +850,13 @@ void AuthorWindow::showWorkDialog(Item *itemPtr) {
     fileBtnsRow->addStretch();
     lay->addLayout(fileBtnsRow);
 
+    const auto syncAuthorWork = [this, itemPtr, reloadFiles]() {
+        if (m_author != nullptr) {
+            persistWork(*m_author, *itemPtr);
+        }
+        reloadFiles();
+    };
+
     connect(btnAddFile, &QPushButton::clicked, &dlg, [&]() {
         const QString path = QFileDialog::getOpenFileName(&dlg, QStringLiteral("Выберите файл (до 10 МБ)"));
         if (path.isEmpty()) {
@@ -867,10 +866,7 @@ void AuthorWindow::showWorkDialog(Item *itemPtr) {
             AttachmentManager::validateFile(path, static_cast<int>(itemPtr->getAttachments().size()));
             const Attachment att = AttachmentManager::copyToStorage(path);
             attachToItem(m_publisher, itemPtr->getId(), att);
-            if (m_author != nullptr) {
-                persistWork(*m_author, *itemPtr);
-            }
-            reloadFiles();
+            syncAuthorWork();
         } catch (const PublishingSystemException &ex) {
             QMessageBox::warning(&dlg, QStringLiteral("Вложение"), QString::fromStdString(ex.what()));
         }
@@ -898,10 +894,7 @@ void AuthorWindow::showWorkDialog(Item *itemPtr) {
             try {
                 QFile::remove(QString::fromStdString(files[static_cast<std::size_t>(r)].filePath));
                 m_publisher.removeItemFile(itemPtr->getId(), static_cast<std::size_t>(r));
-                if (m_author != nullptr) {
-                    persistWork(*m_author, *itemPtr);
-                }
-                reloadFiles();
+                syncAuthorWork();
             } catch (const PublishingSystemException &ex) {
                 QMessageBox::warning(&dlg, QStringLiteral("Вложение"), QString::fromStdString(ex.what()));
             }
@@ -969,8 +962,7 @@ void AuthorWindow::showWorkDialog(Item *itemPtr) {
             persistWork(*m_author, *itemPtr);
         }
 
-        const QString filter = (ui != nullptr && ui->searchEdit != nullptr) ? ui->searchEdit->text() : QString();
-        refreshWorks(filter);
+        refreshWorks(currentSearchFilter());
         QMessageBox::information(&dlg, QStringLiteral("Сохранено"), QStringLiteral("Изменения работы сохранены."));
         dlg.accept();
     });
@@ -985,8 +977,7 @@ void AuthorWindow::showWorkDialog(Item *itemPtr) {
             if (m_author != nullptr) {
                 m_author->removeWork(itemPtr);
             }
-            const QString filter = (ui != nullptr && ui->searchEdit != nullptr) ? ui->searchEdit->text() : QString();
-            refreshWorks(filter);
+            refreshWorks(currentSearchFilter());
             QMessageBox::information(&dlg, QStringLiteral("Удаление"), QStringLiteral("Работа удалена."));
             dlg.accept();
         } catch (const PublishingSystemException &) {
