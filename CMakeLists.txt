@@ -70,54 +70,40 @@ if(PkgConfig_FOUND)
     pkg_check_modules(CURL IMPORTED_TARGET libcurl)
 endif()
 
-find_package(CURL QUIET)
-if(NOT TARGET CURL::libcurl_shared)
-    if(TARGET CURL::libcurl)
-        add_library(CURL::libcurl_shared ALIAS CURL::libcurl)
-    elseif(TARGET PkgConfig::CURL)
-        add_library(CURL::libcurl_shared INTERFACE)
-        target_link_libraries(CURL::libcurl_shared INTERFACE PkgConfig::CURL)
-    endif()
-endif()
+add_library(pub_tesseract INTERFACE)
 
-find_package(Tesseract QUIET)
-if(NOT TARGET Tesseract::libtesseract)
-    if(TARGET PkgConfig::TESSERACT)
-        add_library(Tesseract::libtesseract INTERFACE)
-        target_link_libraries(Tesseract::libtesseract INTERFACE PkgConfig::TESSERACT)
+if(TARGET PkgConfig::TESSERACT)
+    target_link_libraries(pub_tesseract INTERFACE PkgConfig::TESSERACT)
+else()
+    set(_tesseract_inc_hints /usr/include /usr/local/include)
+    set(_tesseract_lib_hints /usr/lib /usr/local/lib)
+    if(DEFINED MSYS2_PREFIX AND NOT "${MSYS2_PREFIX}" STREQUAL "")
+        list(PREPEND _tesseract_inc_hints "${MSYS2_PREFIX}/include")
+        list(PREPEND _tesseract_lib_hints "${MSYS2_PREFIX}/lib")
+    endif()
+
+    find_path(TESSERACT_INCLUDE_DIR
+        NAMES tesseract/baseapi.h
+        HINTS ${_tesseract_inc_hints}
+    )
+    find_library(TESSERACT_LIBRARY
+        NAMES tesseract libtesseract
+        HINTS ${_tesseract_lib_hints}
+    )
+
+    if(TESSERACT_INCLUDE_DIR AND TESSERACT_LIBRARY)
+        target_include_directories(pub_tesseract INTERFACE "${TESSERACT_INCLUDE_DIR}")
+        target_link_libraries(pub_tesseract INTERFACE "${TESSERACT_LIBRARY}")
     else()
-        set(_tesseract_inc_hints /usr/include /usr/local/include)
-        set(_tesseract_lib_hints /usr/lib /usr/local/lib)
-        if(DEFINED MSYS2_PREFIX AND NOT "${MSYS2_PREFIX}" STREQUAL "")
-            list(PREPEND _tesseract_inc_hints "${MSYS2_PREFIX}/include")
-            list(PREPEND _tesseract_lib_hints "${MSYS2_PREFIX}/lib")
-        endif()
-
-        find_path(TESSERACT_INCLUDE_DIR
-            NAMES tesseract/baseapi.h
-            HINTS ${_tesseract_inc_hints}
+        message(FATAL_ERROR
+            "Tesseract not found. On Windows (MSYS2), install mingw-w64-ucrt-x86_64-tesseract-ocr "
+            "(or set -DMSYS2_PREFIX=...). On Ubuntu/Debian, install libtesseract-dev and libleptonica-dev."
         )
-        find_library(TESSERACT_LIBRARY
-            NAMES tesseract libtesseract
-            HINTS ${_tesseract_lib_hints}
-        )
-        if(TESSERACT_INCLUDE_DIR AND TESSERACT_LIBRARY)
-            add_library(Tesseract::libtesseract UNKNOWN IMPORTED)
-            set_target_properties(Tesseract::libtesseract PROPERTIES
-                IMPORTED_LOCATION "${TESSERACT_LIBRARY}"
-                INTERFACE_INCLUDE_DIRECTORIES "${TESSERACT_INCLUDE_DIR}"
-            )
-        else()
-            message(FATAL_ERROR
-                "Tesseract not found. On Windows (MSYS2), install mingw-w64-ucrt-x86_64-tesseract-ocr "
-                "(or set -DMSYS2_PREFIX=...). On Ubuntu/Debian, install libtesseract-dev and libleptonica-dev."
-            )
-        endif()
     endif()
 endif()
 
-if(TARGET OpenMP::OpenMP_CXX AND TARGET Tesseract::libtesseract)
-    target_link_libraries(Tesseract::libtesseract INTERFACE OpenMP::OpenMP_CXX)
+if(TARGET OpenMP::OpenMP_CXX)
+    target_link_libraries(pub_tesseract INTERFACE OpenMP::OpenMP_CXX)
 endif()
 
 set(PROJECT_SOURCES
@@ -202,9 +188,7 @@ elseif(TARGET PkgConfig::POPPLER_CPP)
     add_compile_definitions(HAVE_POPPLER_CPP)
 endif()
 
-if(TARGET Tesseract::libtesseract)
-    add_compile_definitions(HAVE_TESSERACT)
-endif()
+add_compile_definitions(HAVE_TESSERACT)
 
 qt_add_executable(PublishingSystem
     MANUAL_FINALIZATION
@@ -244,7 +228,7 @@ target_link_libraries(PublishingSystem PRIVATE
     Qt6::Sql
     Qt6::PrintSupport
     QuaZip::QuaZip
-    Tesseract::libtesseract
+    pub_tesseract
 )
 
 if(TARGET ZLIB::ZLIB)
