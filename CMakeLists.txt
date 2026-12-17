@@ -53,8 +53,14 @@ set(CMAKE_SKIP_INSTALL_RULES ${_SAVED_SKIP_INSTALL_RULES})
 
 find_package(OpenMP COMPONENTS CXX QUIET)
 
-set(MSYS2_PREFIX "D:/msys2/ucrt64")
-set(ENV{PKG_CONFIG_PATH} "${MSYS2_PREFIX}/lib/pkgconfig;$ENV{PKG_CONFIG_PATH}")
+if(WIN32 AND NOT DEFINED MSYS2_PREFIX)
+    set(MSYS2_PREFIX "D:/msys2/ucrt64")
+endif()
+
+if(DEFINED MSYS2_PREFIX AND EXISTS "${MSYS2_PREFIX}")
+    set(ENV{PKG_CONFIG_PATH} "${MSYS2_PREFIX}/lib/pkgconfig;$ENV{PKG_CONFIG_PATH}")
+    list(PREPEND CMAKE_PREFIX_PATH "${MSYS2_PREFIX}")
+endif()
 
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
@@ -78,13 +84,20 @@ if(NOT TARGET Tesseract::libtesseract)
     if(TARGET PkgConfig::TESSERACT)
         add_library(Tesseract::libtesseract ALIAS PkgConfig::TESSERACT)
     else()
+        set(_tesseract_inc_hints /usr/include /usr/local/include)
+        set(_tesseract_lib_hints /usr/lib /usr/local/lib)
+        if(DEFINED MSYS2_PREFIX AND NOT "${MSYS2_PREFIX}" STREQUAL "")
+            list(PREPEND _tesseract_inc_hints "${MSYS2_PREFIX}/include")
+            list(PREPEND _tesseract_lib_hints "${MSYS2_PREFIX}/lib")
+        endif()
+
         find_path(TESSERACT_INCLUDE_DIR
             NAMES tesseract/baseapi.h
-            HINTS "${MSYS2_PREFIX}/include"
+            HINTS ${_tesseract_inc_hints}
         )
         find_library(TESSERACT_LIBRARY
             NAMES tesseract libtesseract
-            HINTS "${MSYS2_PREFIX}/lib"
+            HINTS ${_tesseract_lib_hints}
         )
         if(TESSERACT_INCLUDE_DIR AND TESSERACT_LIBRARY)
             add_library(Tesseract::libtesseract UNKNOWN IMPORTED)
@@ -93,7 +106,10 @@ if(NOT TARGET Tesseract::libtesseract)
                 INTERFACE_INCLUDE_DIRECTORIES "${TESSERACT_INCLUDE_DIR}"
             )
         else()
-            message(FATAL_ERROR "Tesseract not found in ${MSYS2_PREFIX}. Install mingw-w64-ucrt-x86_64-tesseract-ocr in MSYS2.")
+            message(FATAL_ERROR
+                "Tesseract not found. On Windows (MSYS2), install mingw-w64-ucrt-x86_64-tesseract-ocr "
+                "(or set -DMSYS2_PREFIX=...). On Ubuntu/Debian, install libtesseract-dev and libleptonica-dev."
+            )
         endif()
     endif()
 endif()
@@ -148,6 +164,8 @@ set(PROJECT_SOURCES
     Security/AuthService.h
     Security/IdGenerator.cpp
     Security/IdGenerator.h
+    Security/OrderStorage.cpp
+    Security/OrderStorage.h
     Security/UserStorage.cpp
     Security/UserStorage.h
     Security/WorkStorage.cpp
@@ -189,7 +207,6 @@ endif()
 qt_add_executable(PublishingSystem
     MANUAL_FINALIZATION
     ${PROJECT_SOURCES}
-    Security/OrderStorage.h Security/OrderStorage.cpp
 )
 
 target_compile_features(PublishingSystem PRIVATE cxx_std_23)

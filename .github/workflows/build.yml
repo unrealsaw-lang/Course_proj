@@ -23,10 +23,18 @@ jobs:
           version: '6.8.0'
           modules: 'qt5compat'
 
-      - name: Install Qt system dependencies
+      - name: Install Qt and Tesseract system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libcups2-dev libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0 libqt6core5compat6-dev
+          sudo apt-get install -y \
+            libcups2-dev \
+            libgl1-mesa-dev \
+            libxkbcommon-dev \
+            libxcb-cursor0 \
+            libqt6core5compat6-dev \
+            pkg-config \
+            libtesseract-dev \
+            libleptonica-dev
 
       - name: Download SonarQube Build Wrapper & Scanner
         run: |
