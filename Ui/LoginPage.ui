@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>login</class>
+ <widget class="QWidget" name="login">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>390</width>
+    <height>256</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Вход</string>
+  </property>
+  <property name="styleSheet">
+   <string notr="true">* {
+  font-family: 'Segoe UI', 'Inter', 'Helvetica', sans-serif;
+  font-size: 10pt;
+}
+
+QWidget#login, QMainWindow, QDialog {
+  background-color: #f4f6f9;
+  color: #0f172a;
+}
+
+QLabel {
+  color: #1e293b;
+  background: transparent;
+}
+
+QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QListWidget, QTableWidget {
+  background-color: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 5px 9px;
+  selection-background-color: #dbeafe;
+  selection-color: #0f172a;
+}
+
+QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus {
+  border: 1px solid #2563eb;
+}
+
+QPushButton {
+  min-height: 30px;
+  padding: 5px 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  color: #0f172a;
+  background-color: #ffffff;
+}
+
+QPushButton:hover {
+  background-color: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+QPushButton:pressed {
+  background-color: #dbeafe;
+  border-color: #2563eb;
+}
+
+QPushButton#pushButton {
+  min-width: 116px;
+  background-color: #2563eb;
+  border: 1px solid #1d4ed8;
+  color: #ffffff;
+}
+
+QPushButton#pushButton:hover {
+  background-color: #1d4ed8;
+  border-color: #1e40af;
+  color: #ffffff;
+}
+
+QPushButton#pushButton:pressed {
+  background-color: #1e40af;
+  border-color: #1e3a8a;
+  color: #ffffff;
+}</string>
+  </property>
+  <widget class="QLabel" name="label">
+   <property name="geometry">
+    <rect>
+     <x>22</x>
+     <y>20</y>
+     <width>44</width>
+     <height>20</height>
+    </rect>
+   </property>
+   <property name="font">
+    <font>
+     <family>Segoe UI</family>
+     <pointsize>10</pointsize>
+     <bold>true</bold>
+    </font>
+   </property>
+   <property name="text">
+    <string>Логин</string>
+   </property>
+  </widget>
+  <widget class="QLineEdit" name="lineEdit">
+   <property name="geometry">
+    <rect>
+     <x>22</x>
+     <y>48</y>
+     <width>341</width>
+     <height>34</height>
+    </rect>
+   </property>
+   <property name="placeholderText">
+    <string>Введите логин</string>
+   </property>
+  </widget>
+  <widget class="QLabel" name="label_2">
+   <property name="geometry">
+    <rect>
+     <x>22</x>
+     <y>90</y>
+     <width>54</width>
+     <height>20</height>
+    </rect>
+   </property>
+   <property name="font">
+    <font>
+     <family>Segoe UI</family>
+     <pointsize>10</pointsize>
+     <bold>true</bold>
+    </font>
+   </property>
+   <property name="text">
+    <string>Пароль</string>
+   </property>
+  </widget>
+  <widget class="QLineEdit" name="lineEdit_2">
+   <property name="geometry">
+    <rect>
+     <x>22</x>
+     <y>118</y>
+     <width>341</width>
+     <height>34</height>
+    </rect>
+   </property>
+   <property name="echoMode">
+    <enum>QLineEdit::EchoMode::Password</enum>
+   </property>
+   <property name="placeholderText">
+    <string>Введите пароль</string>
+   </property>
+  </widget>
+  <widget class="QPushButton" name="registerButton">
+   <property name="geometry">
+    <rect>
+     <x>212</x>
+     <y>180</y>
+     <width>121</width>
+     <height>42</height>
+    </rect>
+   </property>
+   <property name="text">
+    <string>Регистрация</string>
+   </property>
+  </widget>
+  <widget class="QPushButton" name="pushButton">
+   <property name="geometry">
+    <rect>
+     <x>56</x>
+     <y>180</y>
+     <width>150</width>
+     <height>42</height>
+    </rect>
+   </property>
+   <property name="text">
+    <string>Войти</string>
+   </property>
+  </widget>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

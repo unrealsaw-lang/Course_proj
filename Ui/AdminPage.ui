@@ -1,0 +1,705 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>AdminWindow</class>
+ <widget class="QMainWindow" name="AdminWindow">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>1040</width>
+    <height>680</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Кабинет администратора</string>
+  </property>
+  <property name="styleSheet">
+   <string notr="true">* {
+  font-family: 'Segoe UI', 'Inter', 'Helvetica', sans-serif;
+  font-size: 10pt;
+}
+
+QMainWindow, QDialog {
+  background-color: #f9f5f5;
+  color: #18181b;
+}
+
+QStackedWidget > QWidget {
+  background-color: #ffffff;
+  border: 1px solid #f1d5d5;
+  border-radius: 8px;
+}
+
+QLabel {
+  color: #27272a;
+  background: transparent;
+}
+
+QLabel#execTitle,
+QLabel#catLbl,
+QLabel#usersLbl,
+QLabel#profLbl,
+QLabel#worksLbl {
+  color: #18181b;
+  font-size: 11pt;
+  font-weight: 600;
+}
+
+QLabel#roleBadgeLabel {
+  background-color: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  padding: 5px 11px;
+  font-weight: 600;
+}
+
+QLineEdit, QPlainTextEdit, QComboBox, QListWidget, QTableWidget {
+  background-color: #ffffff;
+  color: #18181b;
+  border: 1px solid #e2c9c9;
+  border-radius: 6px;
+  padding: 4px 8px;
+  gridline-color: #f3e4e4;
+  selection-background-color: #fee2e2;
+  selection-color: #18181b;
+}
+
+QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QListWidget:focus, QTableWidget:focus {
+  border: 1px solid #dc2626;
+}
+
+QCheckBox {
+  color: #18181b;
+  spacing: 6px;
+  padding: 2px 0;
+}
+
+QHeaderView::section {
+  background-color: #fdf2f2;
+  color: #18181b;
+  border: none;
+  border-right: 1px solid #f3e4e4;
+  border-bottom: 1px solid #e5c9c9;
+  padding: 6px 10px;
+  font-weight: 600;
+}
+
+QTableWidget QPushButton {
+  min-height: 0px;
+  padding: 3px 10px;
+  font-size: 9pt;
+}
+
+QTableWidget::item:selected {
+  background-color: #fee2e2;
+  color: #18181b;
+}
+
+QTableWidget::item:focus {
+  outline: none;
+}
+
+QPushButton {
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 1px solid #e2c9c9;
+  border-radius: 6px;
+  color: #18181b;
+  background-color: #ffffff;
+  font-weight: 500;
+}
+
+QPushButton:hover {
+  background-color: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+QPushButton:pressed {
+  background-color: #fee2e2;
+  border-color: #dc2626;
+}
+
+QPushButton:disabled {
+  color: #a1a1aa;
+  background-color: #fafafa;
+  border-color: #e4e4e7;
+}
+
+QPushButton#btnExecution:checked,
+QPushButton#btnCatalog:checked,
+QPushButton#btnUsers:checked,
+QPushButton#btnProfile:checked {
+  background-color: #fef2f2;
+  border: 1px solid #dc2626;
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+QPushButton#btnExecution:checked:hover,
+QPushButton#btnCatalog:checked:hover,
+QPushButton#btnUsers:checked:hover,
+QPushButton#btnProfile:checked:hover {
+  background-color: #fee2e2;
+  border: 1px solid #b91c1c;
+  color: #991b1b;
+}</string>
+  </property>
+  <widget class="QWidget" name="centralwidget">
+   <layout class="QVBoxLayout" name="rootLay">
+    <property name="spacing">
+     <number>10</number>
+    </property>
+    <property name="leftMargin">
+     <number>12</number>
+    </property>
+    <property name="topMargin">
+     <number>12</number>
+    </property>
+    <property name="rightMargin">
+     <number>12</number>
+    </property>
+    <property name="bottomMargin">
+     <number>12</number>
+    </property>
+    <item>
+     <layout class="QHBoxLayout" name="navLay">
+      <item>
+       <widget class="QPushButton" name="btnExecution">
+        <property name="text">
+         <string>Заказы</string>
+        </property>
+        <property name="checkable">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="btnCatalog">
+        <property name="text">
+         <string>Каталог</string>
+        </property>
+        <property name="checkable">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="btnUsers">
+        <property name="text">
+         <string>Управление пользователями</string>
+        </property>
+        <property name="checkable">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <spacer name="navSpacer">
+        <property name="orientation">
+         <enum>Qt::Orientation::Horizontal</enum>
+        </property>
+        <property name="sizeHint" stdset="0">
+         <size>
+          <width>40</width>
+          <height>20</height>
+         </size>
+        </property>
+       </spacer>
+      </item>
+      <item>
+       <widget class="QLabel" name="roleBadgeLabel">
+        <property name="text">
+         <string>Роль: Администратор</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="btnProfile">
+        <property name="text">
+         <string>Профиль</string>
+        </property>
+        <property name="checkable">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="btnLogout">
+        <property name="text">
+         <string>Выйти</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </item>
+    <item>
+     <widget class="QStackedWidget" name="m_stack">
+      <property name="currentIndex">
+       <number>0</number>
+      </property>
+      <widget class="QWidget" name="m_pageExecution">
+       <layout class="QVBoxLayout" name="execLay">
+        <item>
+         <widget class="QLabel" name="execTitle">
+          <property name="text">
+           <string>Заказы</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QTableWidget" name="execOrdersTable">
+          <property name="maximumSize">
+           <size>
+            <width>16777215</width>
+            <height>210</height>
+           </size>
+          </property>
+          <property name="editTriggers">
+           <set>QAbstractItemView::EditTrigger::NoEditTriggers</set>
+          </property>
+          <property name="selectionMode">
+           <enum>QAbstractItemView::SelectionMode::SingleSelection</enum>
+          </property>
+          <property name="selectionBehavior">
+           <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+          </property>
+          <property name="columnCount">
+           <number>7</number>
+          </property>
+          <attribute name="horizontalHeaderStretchLastSection">
+           <bool>false</bool>
+          </attribute>
+          <attribute name="verticalHeaderVisible">
+           <bool>false</bool>
+          </attribute>
+          <column>
+           <property name="text">
+            <string>№</string>
+           </property>
+          </column>
+          <column>
+           <property name="text">
+            <string>Издание</string>
+           </property>
+          </column>
+          <column>
+           <property name="text">
+            <string>Статус</string>
+           </property>
+          </column>
+          <column>
+           <property name="text">
+            <string>Срок</string>
+           </property>
+          </column>
+          <column>
+           <property name="text">
+            <string>Сумма</string>
+           </property>
+          </column>
+          <column>
+           <property name="text">
+            <string>Детали</string>
+           </property>
+          </column>
+          <column>
+           <property name="text">
+            <string>Отмена</string>
+           </property>
+          </column>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="stagesHintLbl">
+          <property name="text">
+           <string>Отметьте все 3 этапа подготовки издания (прогресс сохраняется):</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="execStage1Check">
+          <property name="text">
+           <string>1. Проверена вёрстка и оформление</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="execStage2Check">
+          <property name="text">
+           <string>2. Подтверждены параметры издания и стоимость</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="execStage3Check">
+          <property name="text">
+           <string>3. Издание передано в печать</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="execFilesLbl">
+          <property name="text">
+           <string>Прикреплённые файлы клиента к заказу:</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QListWidget" name="execAttachmentsList">
+          <property name="maximumSize">
+           <size>
+            <width>16777215</width>
+            <height>100</height>
+           </size>
+          </property>
+          <item>
+           <property name="text">
+            <string>Ваши файлы отобразятся здесь</string>
+           </property>
+          </item>
+         </widget>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="execBtnRow">
+          <item>
+           <widget class="QPushButton" name="openExecAttachmentButton">
+            <property name="text">
+             <string>Открыть файл</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="saveStagesButton">
+            <property name="text">
+             <string>Сохранить этапы</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="completeOrderButton">
+            <property name="text">
+             <string>Выполнить заказ</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="execBtnSpacer">
+            <property name="orientation">
+             <enum>Qt::Orientation::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>40</width>
+              <height>20</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+         </layout>
+        </item>
+       </layout>
+      </widget>
+      <widget class="QWidget" name="m_pageCatalog">
+       <layout class="QVBoxLayout" name="catLay">
+        <item>
+         <layout class="QHBoxLayout" name="topCat">
+          <item>
+           <widget class="QLabel" name="catLbl">
+            <property name="text">
+             <string>Каталог изданий</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLineEdit" name="catalogSearch">
+            <property name="minimumSize">
+             <size>
+              <width>260</width>
+              <height>0</height>
+             </size>
+            </property>
+            <property name="placeholderText">
+             <string>Поиск...</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="catTopSpacer">
+            <property name="orientation">
+             <enum>Qt::Orientation::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>40</width>
+              <height>20</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btnMonthlyReport">
+            <property name="text">
+             <string>PDF-отчёт за месяц</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btnAddMagazine">
+            <property name="text">
+             <string>Добавить журнал</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QTableWidget" name="catalogTable">
+          <property name="editTriggers">
+           <set>QAbstractItemView::EditTrigger::NoEditTriggers</set>
+          </property>
+          <property name="selectionMode">
+           <enum>QAbstractItemView::SelectionMode::SingleSelection</enum>
+          </property>
+          <property name="selectionBehavior">
+           <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+          </property>
+          <property name="columnCount">
+           <number>6</number>
+          </property>
+          <attribute name="horizontalHeaderStretchLastSection">
+           <bool>false</bool>
+          </attribute>
+          <attribute name="verticalHeaderVisible">
+           <bool>false</bool>
+          </attribute>
+          <column>
+           <property name="text">
+            <string>Название</string>
+           </property>
+          </column>
+          <column>
+           <property name="text">
+            <string>Тип</string>
+           </property>
+          </column>
+          <column>
+           <property name="text">
+            <string>Цена</string>
+           </property>
+          </column>
+          <column>
+           <property name="text">
+            <string>Файлы</string>
+           </property>
+          </column>
+          <column>
+           <property name="text">
+            <string>Детали</string>
+           </property>
+          </column>
+          <column>
+           <property name="text">
+            <string>Удаление</string>
+           </property>
+          </column>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+      <widget class="QWidget" name="m_pageUsers">
+       <layout class="QVBoxLayout" name="usersLay">
+        <item>
+         <layout class="QHBoxLayout" name="usersTopRow">
+          <item>
+           <widget class="QLabel" name="usersLbl">
+            <property name="text">
+             <string>Управление пользователями</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="usersTopSpacer">
+            <property name="orientation">
+             <enum>Qt::Orientation::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>40</width>
+              <height>20</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btnAddAdmin">
+            <property name="text">
+             <string>Добавить администратора</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QTableWidget" name="usersTable">
+          <property name="editTriggers">
+           <set>QAbstractItemView::EditTrigger::NoEditTriggers</set>
+          </property>
+          <property name="selectionMode">
+           <enum>QAbstractItemView::SelectionMode::SingleSelection</enum>
+          </property>
+          <property name="selectionBehavior">
+           <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+          </property>
+          <property name="columnCount">
+           <number>6</number>
+          </property>
+          <attribute name="horizontalHeaderStretchLastSection">
+           <bool>false</bool>
+          </attribute>
+          <attribute name="verticalHeaderVisible">
+           <bool>false</bool>
+          </attribute>
+          <column>
+           <property name="text">
+            <string>№</string>
+           </property>
+          </column>
+          <column>
+           <property name="text">
+            <string>Роль</string>
+           </property>
+          </column>
+          <column>
+           <property name="text">
+            <string>Пользователь</string>
+           </property>
+          </column>
+          <column>
+           <property name="text">
+            <string>Логин</string>
+           </property>
+          </column>
+          <column>
+           <property name="text">
+            <string>Статус</string>
+           </property>
+          </column>
+          <column>
+           <property name="text">
+            <string>Действие</string>
+           </property>
+          </column>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+      <widget class="QWidget" name="m_pageProfile">
+       <layout class="QVBoxLayout" name="profLay">
+        <item>
+         <widget class="QLabel" name="profLbl">
+          <property name="text">
+           <string>Ваши данные</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QTableWidget" name="profileTable">
+          <property name="rowCount">
+           <number>5</number>
+          </property>
+          <property name="columnCount">
+           <number>2</number>
+          </property>
+          <attribute name="horizontalHeaderVisible">
+           <bool>false</bool>
+          </attribute>
+          <attribute name="horizontalHeaderStretchLastSection">
+           <bool>true</bool>
+          </attribute>
+          <attribute name="verticalHeaderVisible">
+           <bool>false</bool>
+          </attribute>
+          <row/>
+          <row/>
+          <row/>
+          <row/>
+          <row/>
+          <column/>
+          <column/>
+          <item row="0" column="0">
+           <property name="text">
+            <string>Логин</string>
+           </property>
+          </item>
+          <item row="1" column="0">
+           <property name="text">
+            <string>Пароль</string>
+           </property>
+          </item>
+          <item row="2" column="0">
+           <property name="text">
+            <string>Имя</string>
+           </property>
+          </item>
+          <item row="3" column="0">
+           <property name="text">
+            <string>Фамилия</string>
+           </property>
+          </item>
+          <item row="4" column="0">
+           <property name="text">
+            <string>Отчество</string>
+           </property>
+          </item>
+         </widget>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="btnRow">
+          <item>
+           <widget class="QPushButton" name="btnEdit">
+            <property name="text">
+             <string>Изменить</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btnSave">
+            <property name="text">
+             <string>Сохранить</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btnDeleteAccount">
+            <property name="text">
+             <string>Управление аккаунтом...</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="profSpacer">
+            <property name="orientation">
+             <enum>Qt::Orientation::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>40</width>
+              <height>20</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+         </layout>
+        </item>
+       </layout>
+      </widget>
+     </widget>
+    </item>
+   </layout>
+  </widget>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>
