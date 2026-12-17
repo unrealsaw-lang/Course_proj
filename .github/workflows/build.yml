@@ -1,0 +1,48 @@
+name: SonarQube Cloud Analysis
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  build:
+    name: Build and Analyze
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Qt6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.0'
+
+      - name: Download SonarQube Build Wrapper & Scanner
+        run: |
+          curl -sSLo build-wrapper.zip https://sonarcloud.io
+          unzip -o build-wrapper.zip -d $HOME/.sonar
+          curl -sSLo sonar-scanner.zip https://sonarsource.com
+          unzip -o sonar-scanner.zip -d $HOME/.sonar
+          echo "$HOME/.sonar/build-wrapper-linux-x86" >> $GITHUB_PATH
+          echo "$HOME/.sonar/sonar-scanner-6.2.1.4610-linux-x64/bin" >> $GITHUB_PATH
+
+      - name: Configure and Build with Build Wrapper
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          build-wrapper-linux-x86-64 --out-dir bw-output cmake --build build
+
+      - name: Run SonarQube Scanner
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          sonar-scanner \
+            -Dsonar.organization=unrealsaw-lang \
+            -Dsonar.projectKey=unrealsaw-lang_Course_proj \
+            -Dsonar.sources=. \
+            -Dsonar.cfamily.compile-commands=bw-output/compile_commands.json
