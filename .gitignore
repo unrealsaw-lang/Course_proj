@@ -1,5 +1,6 @@
 # Qt temp files
 build/ 
+.github/
 *.user 
 
 ## Ignore Visual Studio temporary files, build results, and

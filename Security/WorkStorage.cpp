@@ -1,364 +1,356 @@
 #include "WorkStorage.h"
 
 #include <algorithm>
-#include <utility>
+#include <format>
+#include <memory>
+#include <ranges>
+#include <string_view>
 
-#include <QDebug>
 #include <QDir>
 #include <QFile>
-#include <QSqlDatabase>
-#include <QSqlError>
-#include <QSqlQuery>
-#include <QStandardPaths>
-#include <QString>
-#include <QUuid>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QSaveFile>
 
 #include "Article.h"
+#include "AttachmentService.h"
 #include "Author.h"
-#include "AuthorizationInfo.h"
 #include "Book.h"
+#include "FileManager.h"
 #include "IdGenerator.h"
-#include "Item.h"
-#include "PublishingSystemException.h"
+#include "InvalidDataException.h"
+#include "Magazine.h"
 #include "Publisher.h"
-#include "UserStorage.h"
 
 namespace {
 
-QString resolveDbPath(const std::string &rawPath) {
-    if (!rawPath.empty() && rawPath != "publishing_system.sqlite") {
-        return QString::fromStdString(rawPath);
-    }
-    QString dirPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    if (dirPath.isEmpty()) {
-        dirPath = QDir::currentPath();
-    }
-    QDir().mkpath(dirPath);
-    return QDir(dirPath).filePath(QStringLiteral("publishing_system.sqlite"));
+constexpr int kMinBookPages = 49;
+constexpr int kDefaultArticlePages = 1;
+constexpr int kDefaultMagazineIssue = 1;
+
+void logStorageError(std::string_view tag, std::string_view message) {
+    FileManager::logInfo(std::string(tag), std::format("[ERROR] {}", message));
 }
 
-constexpr const char *kCreateWorksSql = R"SQL(
-CREATE TABLE IF NOT EXISTS works (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    author_login TEXT NOT NULL,
-    work_type TEXT NOT NULL,
-    title TEXT NOT NULL,
-    field TEXT NOT NULL,
-    year INTEGER NOT NULL,
-    page_count INTEGER NOT NULL,
-    volumes INTEGER NOT NULL,
-    custom_price REAL NOT NULL DEFAULT -1.0,
-    annotation TEXT NOT NULL DEFAULT '',
-    UNIQUE(author_login, title, year)
-)
-)SQL";
+QJsonArray attachmentsToJson(const std::vector<AttachedFile> &files) {
+    QJsonArray arr;
+    for (const AttachedFile &f : files) {
+        QJsonObject obj;
+        obj[QStringLiteral("fileName")] = QString::fromStdString(f.fileName);
+        obj[QStringLiteral("filePath")] = QString::fromStdString(f.filePath);
+        obj[QStringLiteral("sizeBytes")] = static_cast<qint64>(f.sizeBytes);
+        arr.append(obj);
+    }
+    return arr;
+}
 
-constexpr const char *kCreateAttachmentsSql = R"SQL(
-CREATE TABLE IF NOT EXISTS work_attachments (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    work_id INTEGER NOT NULL,
-    file_name TEXT NOT NULL,
-    file_path TEXT NOT NULL,
-    size_bytes INTEGER NOT NULL,
-    FOREIGN KEY(work_id) REFERENCES works(id) ON DELETE CASCADE
-)
-)SQL";
-
-constexpr const char *kSaveWorkSql = R"SQL(
-INSERT INTO works (
-    author_login, work_type, title, field, year, page_count, volumes, custom_price, annotation
-) VALUES (
-    :author_login, :work_type, :title, :field, :year, :page_count, :volumes, :custom_price, :annotation
-)
-ON CONFLICT(author_login, title, year) DO UPDATE SET
-    work_type = excluded.work_type,
-    field = excluded.field,
-    page_count = excluded.page_count,
-    volumes = excluded.volumes,
-    custom_price = excluded.custom_price,
-    annotation = excluded.annotation
-)SQL";
-
-constexpr const char *kSelectWorkIdSql = R"SQL(
-SELECT id FROM works
-WHERE author_login = :author_login AND title = :title AND year = :year
-)SQL";
-
-constexpr const char *kDeleteAttachmentsByWorkIdSql = R"SQL(
-DELETE FROM work_attachments WHERE work_id = :work_id
-)SQL";
-
-constexpr const char *kInsertAttachmentSql = R"SQL(
-INSERT INTO work_attachments (work_id, file_name, file_path, size_bytes)
-VALUES (:work_id, :file_name, :file_path, :size_bytes)
-)SQL";
-
-constexpr const char *kDeleteWorkSql = R"SQL(
-DELETE FROM works
-WHERE author_login = :author_login AND title = :title AND year = :year
-)SQL";
-
-constexpr const char *kSelectWorksSql = R"SQL(
-SELECT id, author_login, work_type, title, field, year, page_count, volumes, custom_price, annotation
-FROM works
-ORDER BY id ASC
-)SQL";
-
-constexpr const char *kSelectAttachmentsSql = R"SQL(
-SELECT file_name, file_path, size_bytes
-FROM work_attachments
-WHERE work_id = :work_id
-ORDER BY id ASC
-)SQL";
-
-struct WorkDbGuard {
-    explicit WorkDbGuard(const QString &dbPath)
-        : connName(QStringLiteral("work_conn_") + QUuid::createUuid().toString(QUuid::WithoutBraces)) {
-        if (!QSqlDatabase::isDriverAvailable(QStringLiteral("QSQLITE"))) {
-            qWarning() << "WorkStorage: QSQLITE driver is NOT available!";
-            return;
+std::vector<AttachedFile> attachmentsFromJson(const QJsonObject &obj) {
+    std::vector<AttachedFile> result;
+    const QJsonArray arr = obj.value(QStringLiteral("attachments")).toArray();
+    result.reserve(static_cast<std::size_t>(arr.size()));
+    for (const QJsonValue &val : arr) {
+        if (!val.isObject()) {
+            continue;
         }
-        db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connName);
-        db.setDatabaseName(dbPath);
-        isOpen = db.open();
-        if (!isOpen) {
-            qWarning() << "WorkStorage: failed to open DB" << dbPath << ":" << db.lastError().text();
-        } else {
-            QSqlQuery pragma(db);
-            pragma.exec(QStringLiteral("PRAGMA foreign_keys = ON;"));
+        const QJsonObject fObj = val.toObject();
+        const std::string fileName = fObj.value(QStringLiteral("fileName")).toString().toStdString();
+        const std::string filePath = fObj.value(QStringLiteral("filePath")).toString().toStdString();
+        const long long sizeBytes = static_cast<long long>(fObj.value(QStringLiteral("sizeBytes")).toDouble(0.0));
+        if (!fileName.empty() && !filePath.empty() && sizeBytes > 0) {
+            result.push_back(AttachedFile{fileName, filePath, sizeBytes});
         }
     }
+    return result;
+}
 
-    ~WorkDbGuard() {
-        if (db.isOpen()) {
-            db.close();
-        }
-        db = QSqlDatabase();
-        if (!connName.isEmpty()) {
-            QSqlDatabase::removeDatabase(connName);
-        }
+QJsonObject workToJson(const StoredWork &work) {
+    QJsonObject obj;
+    obj[QStringLiteral("id")] = work.id;
+    obj[QStringLiteral("type")] = QString::fromStdString(work.type);
+    obj[QStringLiteral("title")] = QString::fromStdString(work.title);
+    obj[QStringLiteral("genre")] = QString::fromStdString(work.genre);
+    obj[QStringLiteral("pages")] = work.pages;
+    obj[QStringLiteral("year")] = work.year;
+    obj[QStringLiteral("extraInt")] = work.extraInt;
+    obj[QStringLiteral("price")] = work.price;
+    obj[QStringLiteral("pageFormat")] = QString::fromStdString(Item::pageFormatToString(work.pageFormat));
+    obj[QStringLiteral("authorLogin")] = QString::fromStdString(work.authorLogin);
+    obj[QStringLiteral("attachments")] = attachmentsToJson(work.attachments);
+    return obj;
+}
+
+StoredWork workFromJson(const QJsonObject &obj) {
+    StoredWork w;
+    w.id = obj.value(QStringLiteral("id")).toInt(0);
+    w.type = obj.value(QStringLiteral("type")).toString(QStringLiteral("Book")).toStdString();
+    w.title = obj.value(QStringLiteral("title")).toString().trimmed().toStdString();
+    w.genre = obj.value(QStringLiteral("genre")).toString(QStringLiteral("Общее")).trimmed().toStdString();
+    w.pages = obj.value(QStringLiteral("pages")).toInt(1);
+    w.year = obj.value(QStringLiteral("year")).toInt(2026);
+    w.extraInt = obj.value(QStringLiteral("extraInt")).toInt(1);
+    w.price = obj.value(QStringLiteral("price")).toDouble(-1.0);
+    w.pageFormat = Item::pageFormatFromString(obj.value(QStringLiteral("pageFormat")).toString().toStdString());
+    w.authorLogin = obj.value(QStringLiteral("authorLogin")).toString().trimmed().toStdString();
+    w.attachments = attachmentsFromJson(obj);
+    return w;
+}
+
+Author *resolveAuthor(Publisher &publisher, std::string_view authorLogin) {
+    if (authorLogin.empty()) {
+        return nullptr;
     }
-
-    QString connName;
-    QSqlDatabase db;
-    bool isOpen = false;
-};
-
-Author *findAuthorByLogin(const Publisher &publisher, const std::string &login) {
     const auto &authors = publisher.getAuthors();
-    const auto it = std::find_if(authors.begin(), authors.end(), [&login](const Author *a) {
-        return a != nullptr && a->getAuth() != nullptr && a->getAuth()->getLogin() == login;
+    const auto it = std::ranges::find_if(authors, [authorLogin](const Author *a) {
+        return a != nullptr && a->getAuth() != nullptr && a->getAuth()->getLogin() == authorLogin;
     });
     return (it != authors.end()) ? *it : nullptr;
 }
 
+std::unique_ptr<Item> buildStoredItem(const StoredWork &work, Author *author, Publisher &publisher) {
+    const std::string genre = work.genre.empty() ? std::string("Общее") : work.genre;
+    const int pages = std::max(1, work.pages);
+    const int year = (work.year > 0) ? work.year : 2026;
+    const int extra = std::max(1, work.extraInt);
+
+    if (work.type == "Article") {
+        return std::make_unique<Article>(
+            work.title, genre, std::max(kDefaultArticlePages, pages), year, author, extra, work.pageFormat);
+    }
+    if (work.type == "Magazine") {
+        return std::make_unique<Magazine>(
+            work.title, genre, pages, year, std::max(kDefaultMagazineIssue, extra), &publisher, work.pageFormat);
+    }
+    return std::make_unique<Book>(
+        work.title, genre, std::max(kMinBookPages, pages), year, author, &publisher, work.pageFormat);
+}
+
+bool isDuplicateWork(const Publisher &publisher, const StoredWork &work, std::string_view resolvedTitle) {
+    const auto &catalog = publisher.getCatalog();
+    return std::ranges::any_of(catalog, [&work, resolvedTitle](const Item *existing) {
+        return existing != nullptr
+               && existing->getTitle() == resolvedTitle
+               && existing->getYear() == work.year;
+    });
+}
+
 } // namespace
 
-WorkStorage::WorkStorage(std::string dbPath)
-    : m_dbPath(std::move(dbPath)) {}
+std::string WorkStorage::getWorksFilePath() {
+    const QString dirPath = FileManager::getDataDirPath();
+    QDir dir(dirPath);
+    if (!dir.exists()) {
+        (void)dir.mkpath(QStringLiteral("."));
+    }
+    return dir.filePath(QStringLiteral("works.json")).toStdString();
+}
 
-bool WorkStorage::init() {
-    WorkDbGuard guard(resolveDbPath(m_dbPath));
-    if (!guard.isOpen) {
+std::vector<StoredWork> WorkStorage::loadAllWorks() {
+    std::vector<StoredWork> result;
+    const QString path = QString::fromStdString(getWorksFilePath());
+    QFile file(path);
+    if (!file.exists()) {
+        return result;
+    }
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        logStorageError("WORK_STORAGE", std::format("Не удалось открыть файл произведений: {}", path.toStdString()));
+        return result;
+    }
+
+    const QByteArray raw = file.readAll();
+    file.close();
+    if (raw.trimmed().isEmpty()) {
+        return result;
+    }
+
+    QJsonParseError parseError{};
+    const QJsonDocument doc = QJsonDocument::fromJson(raw, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isArray()) {
+        logStorageError(
+            "WORK_STORAGE",
+            std::format("Ошибка парсинга works.json: {}", parseError.errorString().toStdString()));
+        return result;
+    }
+
+    const QJsonArray arr = doc.array();
+    result.reserve(static_cast<std::size_t>(arr.size()));
+    for (const QJsonValue &val : arr) {
+        if (!val.isObject()) {
+            continue;
+        }
+        StoredWork w = workFromJson(val.toObject());
+        if (!w.title.empty()) {
+            result.push_back(std::move(w));
+        }
+    }
+    return result;
+}
+
+bool WorkStorage::saveWork(const StoredWork &work) {
+    if (work.title.empty()) {
         return false;
     }
 
-    QSqlQuery q(guard.db);
-    if (!q.exec(QString::fromLatin1(kCreateWorksSql))) {
-        qWarning() << "WorkStorage: init works failed:" << q.lastError().text();
+    std::vector<StoredWork> list = loadAllWorks();
+    const auto it = std::ranges::find_if(list, [&work](const StoredWork &existing) {
+        if (work.id > 0 && existing.id == work.id) {
+            return true;
+        }
+        return existing.title == work.title && existing.authorLogin == work.authorLogin;
+    });
+
+    if (it != list.end()) {
+        StoredWork merged = work;
+        if (merged.id <= 0) {
+            merged.id = it->id;
+        }
+        if (merged.attachments.empty() && !it->attachments.empty()) {
+            merged.attachments = it->attachments;
+        }
+        *it = std::move(merged);
+    } else {
+        StoredWork copy = work;
+        if (copy.id <= 0) {
+            int maxId = 0;
+            for (const StoredWork &item : list) {
+                maxId = std::max(maxId, item.id);
+            }
+            copy.id = maxId + 1;
+        }
+        list.push_back(std::move(copy));
+    }
+
+    QJsonArray arr;
+    for (const StoredWork &item : list) {
+        arr.append(workToJson(item));
+    }
+
+    QSaveFile saveFile(QString::fromStdString(getWorksFilePath()));
+    if (!saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        logStorageError("WORK_STORAGE", "Не удалось открыть works.json для записи");
         return false;
     }
-    if (!q.exec(QString::fromLatin1(kCreateAttachmentsSql))) {
-        qWarning() << "WorkStorage: init attachments failed:" << q.lastError().text();
+    saveFile.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
+    if (!saveFile.commit()) {
+        logStorageError("WORK_STORAGE", "Не удалось сохранить works.json");
         return false;
     }
+
+    FileManager::logInfo("WORK_STORAGE", std::format("Сохранено произведение: {}", work.title));
     return true;
 }
 
-bool WorkStorage::saveWork(const Author &author, const Item &item) {
-    if (!init() || author.getAuth() == nullptr) {
+bool WorkStorage::removeWork(int workId, const std::string &title) {
+    std::vector<StoredWork> list = loadAllWorks();
+    const auto oldSize = list.size();
+    std::erase_if(list, [workId, &title](const StoredWork &w) {
+        if (workId > 0 && w.id == workId) {
+            return true;
+        }
+        return !title.empty() && w.title == title;
+    });
+
+    if (list.size() == oldSize) {
         return false;
     }
 
-    WorkDbGuard guard(resolveDbPath(m_dbPath));
-    if (!guard.isOpen) {
+    QJsonArray arr;
+    for (const StoredWork &item : list) {
+        arr.append(workToJson(item));
+    }
+
+    QSaveFile saveFile(QString::fromStdString(getWorksFilePath()));
+    if (!saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
         return false;
     }
-
-    std::string workType = "Article";
-    int volumes = 1;
-    std::string annotation;
-
-    if (dynamic_cast<const Book *>(&item) != nullptr) {
-        workType = "Book";
-    } else if (const auto *art = dynamic_cast<const Article *>(&item)) {
-        workType = "Article";
-        volumes = art->getVolumes();
-    }
-
-    const QString qLogin = QString::fromStdString(author.getAuth()->getLogin());
-    const QString qTitle = QString::fromStdString(item.getTitle());
-
-    QSqlQuery q(guard.db);
-    if (!q.prepare(QString::fromLatin1(kSaveWorkSql))) {
-        qWarning() << "WorkStorage: prepare saveWork failed:" << q.lastError().text();
-        return false;
-    }
-    q.bindValue(QStringLiteral(":author_login"), qLogin);
-    q.bindValue(QStringLiteral(":work_type"), QString::fromStdString(workType));
-    q.bindValue(QStringLiteral(":title"), qTitle);
-    q.bindValue(QStringLiteral(":field"), QString::fromStdString(item.getGenre()));
-    q.bindValue(QStringLiteral(":year"), item.getYear());
-    q.bindValue(QStringLiteral(":page_count"), item.getPages());
-    q.bindValue(QStringLiteral(":volumes"), volumes);
-    q.bindValue(QStringLiteral(":custom_price"), static_cast<double>(item.getCustomPrice()));
-    q.bindValue(QStringLiteral(":annotation"), QString::fromStdString(annotation));
-
-    if (!q.exec()) {
-        qWarning() << "WorkStorage: saveWork failed:" << q.lastError().text();
-        return false;
-    }
-
-    QSqlQuery idQuery(guard.db);
-    idQuery.prepare(QString::fromLatin1(kSelectWorkIdSql));
-    idQuery.bindValue(QStringLiteral(":author_login"), qLogin);
-    idQuery.bindValue(QStringLiteral(":title"), qTitle);
-    idQuery.bindValue(QStringLiteral(":year"), item.getYear());
-    if (!idQuery.exec() || !idQuery.next()) {
-        return false;
-    }
-    const int dbWorkId = idQuery.value(0).toInt();
-
-    QSqlQuery delAtt(guard.db);
-    delAtt.prepare(QString::fromLatin1(kDeleteAttachmentsByWorkIdSql));
-    delAtt.bindValue(QStringLiteral(":work_id"), dbWorkId);
-    delAtt.exec();
-
-    for (const AttachedFile &att : item.getAttachments()) {
-        QSqlQuery insAtt(guard.db);
-        insAtt.prepare(QString::fromLatin1(kInsertAttachmentSql));
-        insAtt.bindValue(QStringLiteral(":work_id"), dbWorkId);
-        insAtt.bindValue(QStringLiteral(":file_name"), QString::fromStdString(att.fileName));
-        insAtt.bindValue(QStringLiteral(":file_path"), QString::fromStdString(att.filePath));
-        insAtt.bindValue(QStringLiteral(":size_bytes"), static_cast<long long>(att.sizeBytes));
-        insAtt.exec();
-    }
-
-    return true;
+    saveFile.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
+    return saveFile.commit();
 }
 
-bool WorkStorage::deleteWork(const std::string &authorLogin, const std::string &title, int year) {
-    if (!init()) {
-        return false;
-    }
-
-    WorkDbGuard guard(resolveDbPath(m_dbPath));
-    if (!guard.isOpen) {
-        return false;
-    }
-
-    QSqlQuery q(guard.db);
-    if (!q.prepare(QString::fromLatin1(kDeleteWorkSql))) {
-        return false;
-    }
-    q.bindValue(QStringLiteral(":author_login"), QString::fromStdString(authorLogin));
-    q.bindValue(QStringLiteral(":title"), QString::fromStdString(title));
-    q.bindValue(QStringLiteral(":year"), year);
-
-    if (!q.exec()) {
-        qWarning() << "WorkStorage: deleteWork failed:" << q.lastError().text();
-        return false;
-    }
-    return true;
-}
-
-int WorkStorage::loadWorks(Publisher &publisher) {
-    // Гарантируем, что зарегистрированные в БД авторы уже загружены до чтения их работ
-    UserStorage userStorage(m_dbPath);
-    userStorage.loadUsers(publisher);
-
-    if (!init()) {
-        return 0;
-    }
-
-    WorkDbGuard guard(resolveDbPath(m_dbPath));
-    if (!guard.isOpen) {
-        return 0;
-    }
-
-    QSqlQuery q(guard.db);
-    if (!q.exec(QString::fromLatin1(kSelectWorksSql))) {
-        qWarning() << "WorkStorage: select failed:" << q.lastError().text();
-        return 0;
-    }
-
-    int loadedCount = 0;
-    while (q.next()) {
-        const int dbWorkId = q.value(0).toInt();
-        const std::string authorLogin = q.value(1).toString().toStdString();
-        const std::string workType = q.value(2).toString().toStdString();
-        const std::string title = q.value(3).toString().toStdString();
-        const std::string field = q.value(4).toString().toStdString();
-        const int year = q.value(5).toInt();
-        const int pageCount = q.value(6).toInt();
-        const int volumes = q.value(7).toInt();
-        const double customPrice = q.value(8).toDouble();
-
-        Author *author = findAuthorByLogin(publisher, authorLogin);
-        if (author == nullptr) {
-            qWarning() << "WorkStorage: author not found for login:" << QString::fromStdString(authorLogin);
+void WorkStorage::loadWorks(Publisher &publisher) {
+    const std::vector<StoredWork> works = loadAllWorks();
+    for (const StoredWork &w : works) {
+        if (w.title.empty() || isDuplicateWork(publisher, w, w.title)) {
             continue;
         }
 
-        const auto &existingWorks = author->getWorks();
-        const bool duplicate = std::any_of(existingWorks.begin(), existingWorks.end(), [&](const Item *it) {
-            return it != nullptr && it->getTitle() == title && it->getYear() == year;
-        });
-        if (duplicate) {
-            continue;
-        }
-
-        Item *created = nullptr;
+        Author *author = resolveAuthor(publisher, w.authorLogin);
         try {
-            if (workType == "Book") {
-                created = new Book(title, field, pageCount, year, author, &publisher);
+            std::unique_ptr<Item> itemPtr = buildStoredItem(w, author, publisher);
+            if (w.id > 0) {
+                itemPtr->setId(w.id);
             } else {
-                created = new Article(title, field, pageCount, year, author, volumes);
+                IdGenerator::generate(itemPtr.get());
+            }
+            if (w.price >= 0.0) {
+                itemPtr->setCustomPrice(w.price);
             }
 
-            IdGenerator::generate(created);
-            if (customPrice >= 0.0) {
-                created->setCustomPrice(customPrice);
+            Item *rawItem = itemPtr.get();
+            publisher.publish(itemPtr.release());
+            if (author != nullptr) {
+                author->addWork(rawItem);
             }
-
-            publisher.publish(created);
-            author->addWork(created);
-
-            QSqlQuery attQuery(guard.db);
-            attQuery.prepare(QString::fromLatin1(kSelectAttachmentsSql));
-            attQuery.bindValue(QStringLiteral(":work_id"), dbWorkId);
-            if (attQuery.exec()) {
-                while (attQuery.next()) {
-                    const QString fileName = attQuery.value(0).toString();
-                    const QString filePath = attQuery.value(1).toString();
-                    const long long sizeBytes = attQuery.value(2).toLongLong();
-                    if (QFile::exists(filePath)) {
-                        publisher.attachItemFile(
-                            created->getId(),
-                            fileName.toStdString(),
-                            filePath.toStdString(),
-                            sizeBytes
-                        );
-                    }
-                }
+            for (const AttachedFile &f : w.attachments) {
+                publisher.attachItemFile(AttachmentRequest{rawItem->getId(), f.fileName, f.filePath, f.sizeBytes});
             }
-
-            ++loadedCount;
-        } catch (const PublishingSystemException &ex) {
-            delete created;
-            qWarning() << "WorkStorage: skip work" << QString::fromStdString(title) << ":" << ex.what();
+        } catch (const InvalidDataException &ex) {
+            logStorageError(
+                "WORK_STORAGE",
+                std::format("Пропущено произведение «{}»: {}", w.title, ex.what()));
         }
     }
+}
 
-    return loadedCount;
+void WorkStorage::syncFromPublisher(const Publisher &publisher) {
+    std::vector<StoredWork> list;
+    const auto &catalog = publisher.getCatalog();
+    list.reserve(catalog.size());
+
+    for (const Item *itemPtr : catalog) {
+        if (itemPtr == nullptr) {
+            continue;
+        }
+        StoredWork w;
+        w.id = itemPtr->getId();
+        w.title = itemPtr->getTitle();
+        w.genre = itemPtr->getGenre();
+        w.pages = itemPtr->getPages();
+        w.year = itemPtr->getYear();
+        w.price = itemPtr->hasCustomPrice() ? itemPtr->getCustomPrice() : -1.0;
+        w.pageFormat = itemPtr->getPageFormat();
+        w.attachments = itemPtr->getAttachments();
+
+        if (const auto *book = dynamic_cast<const Book *>(itemPtr)) {
+            w.type = "Book";
+            w.extraInt = 1;
+            if (book->getAuthor() != nullptr && book->getAuthor()->getAuth() != nullptr) {
+                w.authorLogin = book->getAuthor()->getAuth()->getLogin();
+            }
+        } else if (const auto *art = dynamic_cast<const Article *>(itemPtr)) {
+            w.type = "Article";
+            w.extraInt = art->getVolumes();
+            if (art->getAuthor() != nullptr && art->getAuthor()->getAuth() != nullptr) {
+                w.authorLogin = art->getAuthor()->getAuth()->getLogin();
+            }
+        } else if (const auto *mag = dynamic_cast<const Magazine *>(itemPtr)) {
+            w.type = "Magazine";
+            w.extraInt = mag->getIssue();
+        } else {
+            w.type = "Custom";
+        }
+        list.push_back(std::move(w));
+    }
+
+    QJsonArray arr;
+    for (const StoredWork &item : list) {
+        arr.append(workToJson(item));
+    }
+
+    QSaveFile saveFile(QString::fromStdString(getWorksFilePath()));
+    if (saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        saveFile.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
+        (void)saveFile.commit();
+    }
 }

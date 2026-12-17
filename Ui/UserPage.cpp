@@ -2,10 +2,9 @@
 #include "ui_UserPage.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <map>
-#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <QCalendarWidget>
@@ -21,30 +20,30 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
-#include <QStringLiteral>
 #include <QTableWidget>
 #include <QTableWidgetItem>
-#include <QTimer>
 #include <QVBoxLayout>
 
+#include "UserStorage.h"
 #include "Admin.h"
-#include "Article.h"
+#include "AttachmentService.h"
 #include "AuthorizationInfo.h"
-#include "Book.h"
+#include "CatalogService.h"
+#include "Client.h"
 #include "Collection.h"
-#include "CustomItem.h"
-#include "Magazine.h"
+#include "OrderService.h"
 #include "PublishingSystemException.h"
-#include "Ui/LoginPage.h"
 
 namespace {
 
-constexpr int kDefaultDepositAmount = 100;
-constexpr int kMinDepositAmount = 1;
-constexpr int kMaxDepositAmount = 100000000;
+constexpr int kMinWindowWidth = 860;
+constexpr int kMinWindowHeight = 560;
+constexpr double kDefaultDepositAmount = 100.0;
+constexpr double kMinDepositAmount = 0.01;
+constexpr double kMaxDepositAmount = 100000000.0;
+constexpr int kMoneyDecimals = 2;
 constexpr int kDefaultQuantity = 1;
 constexpr int kMinQuantity = 1;
 constexpr int kMaxQuantity = 9999;
@@ -55,13 +54,10 @@ constexpr int kDefaultDeadlineDays = 7;
 constexpr int kMaxTitleLength = 60;
 constexpr int kOrderNumberCol = 0;
 constexpr int kCatalogDetailsCol = 4;
+constexpr int kCatalogQuantityColumn = 5;
 constexpr int kCatalogOrderCol = 6;
 constexpr int kOrderDetailsCol = 5;
 constexpr int kOrderCancelCol = 6;
-constexpr int kDayMonthWidth = 2;
-constexpr int kDecimalBase = 10;
-
-constexpr int kCatalogQuantityColumn = 5;
 constexpr int kProfileLabelColumn = 0;
 constexpr int kProfileValueColumn = 1;
 
@@ -83,15 +79,34 @@ enum class ProfileRow : int {
 
 const QString kPasswordMask = QStringLiteral("********");
 
+CustomOrderSpec::Kind mapOrderKind(const QString &kindText) {
+    using Kind = CustomOrderSpec::Kind;
+    if (kindText == QStringLiteral("Книга")) {
+        return Kind::Book;
+    }
+    if (kindText == QStringLiteral("Статья")) {
+        return Kind::Article;
+    }
+    if (kindText == QStringLiteral("Журнал")) {
+        return Kind::Magazine;
+    }
+    return Kind::Custom;
+}
+
+QString formatMoney(double value) {
+    return QString::number(value, 'f', kMoneyDecimals);
+}
+
 } // namespace
 
 MainWindow::MainWindow(Publisher &publisher, Client *client, QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
     , m_publisher(publisher)
-    , m_currentUser(client) {
+    , m_currentUser(client)
+    , m_uiService(publisher) {
     ui->setupUi(this);
-    setMinimumSize(860, 560);
+    setMinimumSize(kMinWindowWidth, kMinWindowHeight);
 
     for (QPushButton *btn : {
              ui->orderTabButton,
@@ -123,7 +138,7 @@ MainWindow::MainWindow(Publisher &publisher, Client *client, QWidget *parent)
     };
 
     bindSignals();
-    switchTab(static_cast<int>(ClientTabIndex::Order), ui->orderPage);
+    switchTab(std::to_underlying(ClientTabIndex::Order), ui->orderPage);
 
     refreshBalance();
     refreshCatalog();
@@ -143,9 +158,11 @@ void MainWindow::prepareProfileCells() {
         if (ui->profileTable->item(row, kProfileLabelColumn) == nullptr) {
             ui->profileTable->setItem(row, kProfileLabelColumn, new QTableWidgetItem());
         }
-        Qt::ItemFlags labelFlags = ui->profileTable->item(row, kProfileLabelColumn)->flags();
-        labelFlags &= ~Qt::ItemIsEditable;
-        ui->profileTable->item(row, kProfileLabelColumn)->setFlags(labelFlags);
+        if (QTableWidgetItem *labelItem = ui->profileTable->item(row, kProfileLabelColumn)) {
+            Qt::ItemFlags labelFlags = labelItem->flags();
+            labelFlags &= ~Qt::ItemIsEditable;
+            labelItem->setFlags(labelFlags);
+        }
 
         if (ui->profileTable->item(row, kProfileValueColumn) == nullptr) {
             ui->profileTable->setItem(row, kProfileValueColumn, new QTableWidgetItem());
@@ -172,65 +189,65 @@ void MainWindow::bindSignals() {
     if (ui->orderTabButton != nullptr) {
         connect(ui->orderTabButton, &QPushButton::clicked, this, [this]() {
             refreshOrders();
-            switchTab(static_cast<int>(ClientTabIndex::Order), ui->orderPage);
+            switchTab(std::to_underlying(ClientTabIndex::Order), ui->orderPage);
         });
     }
 
     if (ui->catalogTabButton != nullptr) {
         connect(ui->catalogTabButton, &QPushButton::clicked, this, [this]() {
-            QString filter;
-            if (ui->catalogSearchEdit != nullptr) {
-                filter = ui->catalogSearchEdit->text();
-            }
+            const QString filter = (ui->catalogSearchEdit != nullptr) ? ui->catalogSearchEdit->text() : QString();
             refreshCatalog(filter);
-            switchTab(static_cast<int>(ClientTabIndex::Catalog), ui->catalogPage);
+            switchTab(std::to_underlying(ClientTabIndex::Catalog), ui->catalogPage);
         });
     }
 
     if (ui->balanceTabButton != nullptr) {
         connect(ui->balanceTabButton, &QPushButton::clicked, this, [this]() {
             refreshBalance();
-            switchTab(static_cast<int>(ClientTabIndex::Balance), ui->balancePage);
+            switchTab(std::to_underlying(ClientTabIndex::Balance), ui->balancePage);
         });
     }
 
     if (ui->profileTabButton != nullptr) {
         connect(ui->profileTabButton, &QPushButton::clicked, this, [this]() {
             refreshProfile();
-            switchTab(static_cast<int>(ClientTabIndex::Profile), ui->profilePage);
+            switchTab(std::to_underlying(ClientTabIndex::Profile), ui->profilePage);
         });
     }
 
     if (ui->logoutButton != nullptr) {
         connect(ui->logoutButton, &QPushButton::clicked, this, [this]() {
-            auto *loginWin = new login(m_publisher);
-            loginWin->show();
-            hide();
-            QTimer::singleShot(0, this, [this]() { deleteLater(); });
+            m_uiService.switchToLoginWindow(this);
         });
     }
 
     if (ui->addOrderButton != nullptr) {
-        connect(ui->addOrderButton, &QPushButton::clicked, this, [this]() {
-            showOrderDialog();
-        });
+        connect(ui->addOrderButton, &QPushButton::clicked, this, [this]() { showOrderDialog(); });
     }
 
     if (ui->ordersTable != nullptr) {
         connect(ui->ordersTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
-            QTableWidgetItem *numItem = ui->ordersTable->item(row, kOrderNumberCol);
-            if (numItem != nullptr) {
-                showOrderDialogInfo(m_numberToOrder.value(numItem->text().toInt(), nullptr));
+            if (QTableWidgetItem *numItem = ui->ordersTable->item(row, kOrderNumberCol)) {
+                Order *ord = numItem->data(Qt::UserRole).value<Order *>();
+                if (ord == nullptr) {
+                    ord = m_numberToOrder.value(numItem->text().toInt(), nullptr);
+                }
+                if (ord == nullptr) {
+                    ord = findOrderById(numItem->text().toInt());
+                }
+                showOrderDialogInfo(ord);
             }
         });
     }
 
     if (ui->cancelOrderButton != nullptr) {
         connect(ui->cancelOrderButton, &QPushButton::clicked, this, [this]() {
-            const int orderNum = selectedOrderNumber();
-            Order *ord = m_numberToOrder.value(orderNum, nullptr);
+            Order *selected = selectedOrder();
+            Order *ord = (selected != nullptr)
+                             ? m_numberToOrder.value(m_orderIdToNumber.value(selected->getId(), -1), selected)
+                             : nullptr;
             if (ord == nullptr) {
-                QMessageBox::information(this, QStringLiteral("Заказы"), QStringLiteral("Выберите заказ в таблице"));
+                m_uiService.showInfo(this, QStringLiteral("Заказы"), QStringLiteral("Выберите заказ в таблице"));
                 return;
             }
             cancelOrderById(ord->getId());
@@ -243,12 +260,8 @@ void MainWindow::bindSignals() {
             if (itemPtr == nullptr) {
                 return;
             }
-            int qty = kDefaultQuantity;
             auto *spin = qobject_cast<QSpinBox *>(ui->catalogTable->cellWidget(row, kCatalogQuantityColumn));
-            if (spin != nullptr) {
-                qty = spin->value();
-            }
-            showItemDialog(itemPtr, qty);
+            showItemDialog(itemPtr, (spin != nullptr) ? spin->value() : kDefaultQuantity);
         });
     }
 
@@ -259,47 +272,34 @@ void MainWindow::bindSignals() {
     }
 
     if (ui->depositBalanceButton != nullptr) {
-        connect(ui->depositBalanceButton, &QPushButton::clicked, this, [this]() {
-            depositToBalance();
-        });
+        connect(ui->depositBalanceButton, &QPushButton::clicked, this, [this]() { depositToBalance(); });
     }
-
     if (ui->withdrawBalanceButton != nullptr) {
-        connect(ui->withdrawBalanceButton, &QPushButton::clicked, this, [this]() {
-            withdrawBalance();
-        });
+        connect(ui->withdrawBalanceButton, &QPushButton::clicked, this, [this]() { withdrawBalance(); });
     }
-
     if (ui->editProfileButton != nullptr) {
-        connect(ui->editProfileButton, &QPushButton::clicked, this, [this]() {
-            beginProfileEdit();
-        });
+        connect(ui->editProfileButton, &QPushButton::clicked, this, [this]() { beginProfileEdit(); });
     }
-
     if (ui->saveProfileButton != nullptr) {
-        connect(ui->saveProfileButton, &QPushButton::clicked, this, [this]() {
-            saveProfileChanges();
-        });
+        connect(ui->saveProfileButton, &QPushButton::clicked, this, [this]() { saveProfileChanges(); });
     }
-
     if (ui->accountManageButton != nullptr) {
-        connect(ui->accountManageButton, &QPushButton::clicked, this, [this]() {
-            showAccountDialog();
-        });
+        connect(ui->accountManageButton, &QPushButton::clicked, this, [this]() { showAccountDialog(); });
     }
 }
 
 void MainWindow::cancelOrderById(int orderId) {
-    if (!confirmAction(this, QStringLiteral("Отмена заказа"), QStringLiteral("Вы уверены? Это действие нельзя отменить"))) {
+    if (!m_uiService.confirmAction(this, QStringLiteral("Отмена заказа"),
+                                   QStringLiteral("Вы уверены? Это действие нельзя отменить"))) {
         return;
     }
     try {
         m_publisher.cancelOrder(orderId, dynamic_cast<Admin *>(m_currentUser));
         refreshOrders();
         refreshBalance();
-        QMessageBox::information(this, QStringLiteral("Заказы"), QStringLiteral("Заказ отменён"));
+        m_uiService.showInfo(this, QStringLiteral("Заказы"), QStringLiteral("Заказ отменён"));
     } catch (const PublishingSystemException &ex) {
-        QMessageBox::warning(this, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
+        m_uiService.showError(this, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
     }
 }
 
@@ -316,22 +316,19 @@ void MainWindow::depositToBalance() {
         kDefaultDepositAmount,
         kMinDepositAmount,
         kMaxDepositAmount,
-        kMinDepositAmount,
-        &ok
-        );
+        kMoneyDecimals,
+        &ok);
     if (!ok) {
         return;
     }
     try {
         client->deposit(amount);
+        UserStorage().syncFromPublisher(m_publisher);
         refreshBalance();
-        QMessageBox::information(
-            this,
-            QStringLiteral("Баланс"),
-            QStringLiteral("Баланс пополнен на %1").arg(amount)
-            );
+        m_uiService.showInfo(this, QStringLiteral("Баланс"),
+                             QStringLiteral("Баланс пополнен на %1").arg(formatMoney(amount)));
     } catch (const PublishingSystemException &ex) {
-        QMessageBox::warning(this, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
+        m_uiService.showError(this, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
     }
 }
 
@@ -340,19 +337,21 @@ void MainWindow::withdrawBalance() {
     if (client == nullptr) {
         return;
     }
-    if (client->getBalance() <= 0) {
-        QMessageBox::information(this, QStringLiteral("Баланс"), QStringLiteral("Баланс уже равен 0"));
+    if (client->getBalance() <= 0.0) {
+        m_uiService.showInfo(this, QStringLiteral("Баланс"), QStringLiteral("Баланс уже равен 0.00"));
         return;
     }
-    if (!confirmAction(this, QStringLiteral("Вывод средств"), QStringLiteral("Вывести все средства и обнулить баланс?"))) {
+    if (!m_uiService.confirmAction(this, QStringLiteral("Вывод средств"),
+                                   QStringLiteral("Вывести все средства и обнулить баланс?"))) {
         return;
     }
     try {
-        client->setBalance(0);
+        client->setBalance(0.0);
+        UserStorage().syncFromPublisher(m_publisher);
         refreshBalance();
-        QMessageBox::information(this, QStringLiteral("Баланс"), QStringLiteral("Средства выведены"));
+        m_uiService.showInfo(this, QStringLiteral("Баланс"), QStringLiteral("Средства выведены"));
     } catch (const PublishingSystemException &ex) {
-        QMessageBox::warning(this, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
+        m_uiService.showError(this, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
     }
 }
 
@@ -360,18 +359,14 @@ void MainWindow::beginProfileEdit() {
     if (m_currentUser == nullptr || m_currentUser->getAuth() == nullptr || ui->profileTable == nullptr) {
         return;
     }
-    QTableWidgetItem *passItem = ui->profileTable->item(
-        static_cast<int>(ProfileRow::Password),
-        kProfileValueColumn
-        );
-    if (passItem != nullptr) {
+    if (QTableWidgetItem *passItem = ui->profileTable->item(std::to_underlying(ProfileRow::Password), kProfileValueColumn)) {
         passItem->setText(QString::fromStdString(m_currentUser->getAuth()->getPassword()));
     }
-    ui->profileTable->setEditTriggers(
-        QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed
-        );
+    ui->profileTable->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     ui->profileTable->setCurrentCell(0, kProfileValueColumn);
-    ui->profileTable->editItem(ui->profileTable->item(0, kProfileValueColumn));
+    if (QTableWidgetItem *firstItem = ui->profileTable->item(0, kProfileValueColumn)) {
+        ui->profileTable->editItem(firstItem);
+    }
 }
 
 void MainWindow::saveProfileChanges() {
@@ -380,11 +375,8 @@ void MainWindow::saveProfileChanges() {
     }
 
     const auto readProfileValue = [this](ProfileRow row) -> QString {
-        QTableWidgetItem *item = ui->profileTable->item(static_cast<int>(row), kProfileValueColumn);
-        if (item == nullptr) {
-            return QString();
-        }
-        return item->text().trimmed();
+        const QTableWidgetItem *item = ui->profileTable->item(std::to_underlying(row), kProfileValueColumn);
+        return (item != nullptr) ? item->text().trimmed() : QString();
     };
 
     try {
@@ -398,30 +390,29 @@ void MainWindow::saveProfileChanges() {
                 m_currentUser->getAuth()->setPassword(newPass.toStdString());
             }
             m_publisher.syncAuthIndex(m_currentUser);
+            UserStorage().syncFromPublisher(m_publisher);
         }
         const QString newName = readProfileValue(ProfileRow::Name);
         if (!newName.isEmpty()) {
             m_currentUser->setName(newName.toStdString());
         }
         m_currentUser->setFirstName(readProfileValue(ProfileRow::FirstName).toStdString());
+        UserStorage().syncFromPublisher(m_publisher);
         m_currentUser->setLastName(readProfileValue(ProfileRow::LastName).toStdString());
+        UserStorage().syncFromPublisher(m_publisher);
         if (auto *client = dynamic_cast<Client *>(m_currentUser)) {
             client->setAddress(readProfileValue(ProfileRow::Address).toStdString());
         }
     } catch (const PublishingSystemException &ex) {
-        QMessageBox::warning(this, QStringLiteral("Ошибка сохранения"), QString::fromStdString(ex.what()));
+        m_uiService.showError(this, QStringLiteral("Ошибка сохранения"), QString::fromStdString(ex.what()));
         return;
     }
 
     ui->profileTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    QTableWidgetItem *passItem = ui->profileTable->item(
-        static_cast<int>(ProfileRow::Password),
-        kProfileValueColumn
-        );
-    if (passItem != nullptr) {
+    if (QTableWidgetItem *passItem = ui->profileTable->item(std::to_underlying(ProfileRow::Password), kProfileValueColumn)) {
         passItem->setText(kPasswordMask);
     }
-    QMessageBox::information(this, QStringLiteral("Сохранено"), QStringLiteral("Данные профиля обновлены"));
+    m_uiService.showInfo(this, QStringLiteral("Сохранено"), QStringLiteral("Данные профиля обновлены"));
 }
 
 void MainWindow::deleteCurrentAccount() {
@@ -431,20 +422,17 @@ void MainWindow::deleteCurrentAccount() {
     try {
         m_publisher.removePerson(m_currentUser->getId());
     } catch (const PublishingSystemException &ex) {
-        QMessageBox::warning(this, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
+        m_uiService.showError(this, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
         return;
     }
     m_currentUser = nullptr;
-    auto *loginWin = new login(m_publisher);
-    loginWin->show();
-    hide();
-    QTimer::singleShot(0, this, [this]() { deleteLater(); });
+    m_uiService.switchToLoginWindow(this);
 }
 
 void MainWindow::showOrderDialog() {
     auto *client = dynamic_cast<Client *>(m_currentUser);
     if (client == nullptr) {
-        QMessageBox::warning(this, QStringLiteral("Заказ"), QStringLiteral("Войдите как клиент для оформления заказа"));
+        m_uiService.showError(this, QStringLiteral("Заказ"), QStringLiteral("Войдите как клиент для оформления заказа"));
         return;
     }
 
@@ -462,19 +450,15 @@ void MainWindow::showOrderDialog() {
 
     auto *typeCombo = new QComboBox(&dlg);
     typeCombo->addItems({
-        QStringLiteral("Книга"),
-        QStringLiteral("Статья"),
-        QStringLiteral("Журнал"),
-        QStringLiteral("Индивидуальный")
+        QStringLiteral("Книга"), QStringLiteral("Статья"),
+        QStringLiteral("Журнал"), QStringLiteral("Индивидуальный")
     });
 
     auto *titleEdit = new QLineEdit(&dlg);
     titleEdit->setPlaceholderText(QStringLiteral("Название издания"));
 
     auto *deadlineBtn = new QPushButton(
-        QStringLiteral("Срок: %1").arg(m_selectedDeadline.toString(QStringLiteral("dd.MM.yyyy"))),
-        &dlg
-        );
+        QStringLiteral("Срок: %1").arg(m_selectedDeadline.toString(QStringLiteral("dd.MM.yyyy"))), &dlg);
 
     auto *fieldEdit = new QLineEdit(&dlg);
     fieldEdit->setPlaceholderText(QStringLiteral("Область или тематика"));
@@ -490,9 +474,9 @@ void MainWindow::showOrderDialog() {
     yearSpin->setValue(QDate::currentDate().year());
 
     auto *paperCombo = new QComboBox(&dlg);
-    paperCombo->addItem(QStringLiteral("A4"), static_cast<int>(PageFormat::A4));
-    paperCombo->addItem(QStringLiteral("A5"), static_cast<int>(PageFormat::A5));
-    paperCombo->addItem(QStringLiteral("A3"), static_cast<int>(PageFormat::A3));
+    paperCombo->addItem(QStringLiteral("A4"), std::to_underlying(PageFormat::A4));
+    paperCombo->addItem(QStringLiteral("A5"), std::to_underlying(PageFormat::A5));
+    paperCombo->addItem(QStringLiteral("A3"), std::to_underlying(PageFormat::A3));
 
     auto *bindingCombo = new QComboBox(&dlg);
     bindingCombo->addItems({QStringLiteral("Мягкий переплёт"), QStringLiteral("Твёрдый переплёт")});
@@ -541,7 +525,6 @@ void MainWindow::showOrderDialog() {
     auto *attList = new QListWidget(&dlg);
     attList->setMaximumHeight(90);
     grid->addWidget(attList, 6, 0, 1, 6);
-
     mainLay->addLayout(grid);
 
     const auto refreshAttachments = [&]() {
@@ -551,9 +534,8 @@ void MainWindow::showOrderDialog() {
             return;
         }
         for (const Attachment &att : m_pendingAttachments) {
-            attList->addItem(
-                QStringLiteral("%1 (%2)").arg(att.originalName, AttachmentManager::formatSize(att.sizeBytes))
-                );
+            attList->addItem(QStringLiteral("%1 (%2)").arg(
+                att.originalName, AttachmentManager::formatSize(att.sizeBytes)));
         }
     };
     refreshAttachments();
@@ -561,32 +543,22 @@ void MainWindow::showOrderDialog() {
     const auto updateFieldsByType = [&](const QString &typeName) {
         const bool isArticle = (typeName == QStringLiteral("Статья"));
         const bool isCustom = (typeName == QStringLiteral("Индивидуальный"));
-        const bool hasFieldAndYear = (
-            typeName == QStringLiteral("Книга")
-            || typeName == QStringLiteral("Статья")
-            || typeName == QStringLiteral("Журнал")
-            );
+        const bool hasFieldAndYear = (typeName == QStringLiteral("Книга")
+                                      || typeName == QStringLiteral("Статья")
+                                      || typeName == QStringLiteral("Журнал"));
 
         fieldEdit->setEnabled(hasFieldAndYear);
         yearSpin->setEnabled(hasFieldAndYear);
         yearLabel->setEnabled(hasFieldAndYear);
-        if (isArticle) {
-            countLabel->setText(QStringLiteral("Томов:"));
-            countSpin->setEnabled(false);
-        } else {
-            countLabel->setText(QStringLiteral("Страниц:"));
-            countSpin->setEnabled(true);
-        }
+        countLabel->setText(isArticle ? QStringLiteral("Томов:") : QStringLiteral("Страниц:"));
+        countSpin->setEnabled(!isArticle);
         paperCombo->setEnabled(true);
         bindingCombo->setEnabled(typeName == QStringLiteral("Книга") || isCustom);
-        glossyCheck->setEnabled(
-            typeName == QStringLiteral("Книга")
-            || typeName == QStringLiteral("Журнал")
-            || isCustom
-            );
+        glossyCheck->setEnabled(typeName == QStringLiteral("Книга")
+                                || typeName == QStringLiteral("Журнал")
+                                || isCustom);
     };
     updateFieldsByType(typeCombo->currentText());
-
     connect(typeCombo, &QComboBox::currentTextChanged, &dlg, updateFieldsByType);
 
     connect(deadlineBtn, &QPushButton::clicked, &dlg, [&]() {
@@ -596,11 +568,9 @@ void MainWindow::showOrderDialog() {
         auto *cal = new QCalendarWidget(&calDlg);
         const QDate today = QDate::currentDate();
         cal->setMinimumDate(today);
-        if (m_selectedDeadline.isValid() && m_selectedDeadline >= today) {
-            cal->setSelectedDate(m_selectedDeadline);
-        } else {
-            cal->setSelectedDate(today.addDays(kDefaultDeadlineDays));
-        }
+        cal->setSelectedDate((m_selectedDeadline.isValid() && m_selectedDeadline >= today)
+                                 ? m_selectedDeadline
+                                 : today.addDays(kDefaultDeadlineDays));
         auto *btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &calDlg);
         lay->addWidget(cal);
         lay->addWidget(btns);
@@ -609,7 +579,8 @@ void MainWindow::showOrderDialog() {
 
         if (calDlg.exec() == QDialog::Accepted) {
             if (cal->selectedDate() < today) {
-                QMessageBox::warning(&dlg, QStringLiteral("Срок"), QStringLiteral("Нельзя выбрать дату раньше сегодняшнего дня"));
+                m_uiService.showError(&dlg, QStringLiteral("Срок"),
+                                      QStringLiteral("Нельзя выбрать дату раньше сегодняшнего дня"));
                 return;
             }
             m_selectedDeadline = cal->selectedDate();
@@ -619,15 +590,13 @@ void MainWindow::showOrderDialog() {
 
     connect(addFileBtn, &QPushButton::clicked, &dlg, [&]() {
         const QStringList paths = QFileDialog::getOpenFileNames(
-            &dlg,
-            QStringLiteral("Выберите файлы (до 10 МБ каждый, макс. 5 файлов)")
-            );
+            &dlg, QStringLiteral("Выберите файлы (до 10 МБ каждый, макс. 5 файлов)"));
         for (const QString &path : paths) {
             try {
                 AttachmentManager::validateFile(path, m_pendingAttachments.size());
                 m_pendingAttachments.append(AttachmentManager::copyToStorage(path));
             } catch (const PublishingSystemException &ex) {
-                QMessageBox::warning(&dlg, QStringLiteral("Вложение"), QString::fromStdString(ex.what()));
+                m_uiService.showError(&dlg, QStringLiteral("Вложение"), QString::fromStdString(ex.what()));
             }
         }
         refreshAttachments();
@@ -654,7 +623,8 @@ void MainWindow::showOrderDialog() {
     connect(btnPlace, &QPushButton::clicked, &dlg, [&]() {
         const QDate today = QDate::currentDate();
         if (!m_selectedDeadline.isValid() || m_selectedDeadline < today) {
-            QMessageBox::warning(&dlg, QStringLiteral("Срок"), QStringLiteral("Нельзя установить срок раньше текущей даты"));
+            m_uiService.showError(&dlg, QStringLiteral("Срок"),
+                                  QStringLiteral("Нельзя установить срок раньше текущей даты"));
             return;
         }
 
@@ -666,53 +636,36 @@ void MainWindow::showOrderDialog() {
             {QStringLiteral("Индивидуальный"), QStringLiteral("Индивидуальный заказ")}
         };
 
-        QString title = titleEdit->text().trimmed();
-        if (title.isEmpty()) {
-            title = defaultTitles.at(kind);
-        } else {
-            title = title.left(kMaxTitleLength);
-        }
+        const QString trimmedTitle = titleEdit->text().trimmed();
+        const QString title = trimmedTitle.isEmpty() ? defaultTitles.at(kind) : trimmedTitle.left(kMaxTitleLength);
+        const auto itemKind = mapOrderKind(kind);
 
-        Publisher::CustomItemKind itemKind = Publisher::CustomItemKind::Custom;
-        if (kind == QStringLiteral("Книга")) {
-            itemKind = Publisher::CustomItemKind::Book;
-        } else if (kind == QStringLiteral("Статья")) {
-            itemKind = Publisher::CustomItemKind::Article;
-        } else if (kind == QStringLiteral("Журнал")) {
-            itemKind = Publisher::CustomItemKind::Magazine;
-        }
-
-        Publisher::CustomOrderSpec spec;
+        CustomOrderSpec spec;
         spec.kind = itemKind;
         spec.title = title.toStdString();
         spec.field = fieldEdit->text().trimmed().toStdString();
         spec.comment = noteEdit->text().trimmed().toStdString();
         spec.count = countSpin->value();
         spec.year = yearSpin->value();
-        spec.quantity = 1;
+        spec.quantity = kDefaultQuantity;
         spec.pageFormat = static_cast<PageFormat>(paperCombo->currentData().toInt());
         spec.hardBinding = (bindingCombo->currentText() == QStringLiteral("Твёрдый переплёт"));
         spec.glossyCover = glossyCheck->isChecked();
         spec.colorPrint = colorPrintCheck->isChecked();
         spec.twoSided = doubleSidedCheck->isChecked();
-        spec.deadline = Date{m_selectedDeadline.year(), m_selectedDeadline.month(), m_selectedDeadline.day()};
-        spec.orderDate = Date{today.year(), today.month(), today.day()};
 
-        const double priceDouble = m_publisher.calculateCustomOrderPrice(spec);
-        const int price = static_cast<int>(std::llround(priceDouble));
+        const double priceDouble = std::round(m_publisher.calculateCustomOrderPrice(spec) * 100.0) / 100.0;
+        const double currentBalance = client->getBalance();
 
-        if (client->getBalance() < price) {
-            QMessageBox::warning(
-                &dlg,
-                QStringLiteral("Недостаточно средств"),
-                QStringLiteral("Требуется: %1, доступно на балансе: %2.").arg(price).arg(client->getBalance())
-                );
+        if (currentBalance + 1e-9 < priceDouble) {
+            m_uiService.showError(&dlg, QStringLiteral("Недостаточно средств"),
+                                  QStringLiteral("Требуется: %1, доступно на балансе: %2.")
+                                      .arg(formatMoney(priceDouble), formatMoney(currentBalance)));
             return;
         }
 
-        QStringList paramsList;
-        paramsList << QStringLiteral("Формат: %1").arg(paperCombo->currentText());
-        if (itemKind == Publisher::CustomItemKind::Book || itemKind == Publisher::CustomItemKind::Custom) {
+        QStringList paramsList{QStringLiteral("Формат: %1").arg(paperCombo->currentText())};
+        if (itemKind == CustomOrderSpec::Kind::Book || itemKind == CustomOrderSpec::Kind::Custom) {
             paramsList << QStringLiteral("Переплёт: %1").arg(bindingCombo->currentText());
         }
         if (spec.glossyCover) {
@@ -727,43 +680,42 @@ void MainWindow::showOrderDialog() {
 
         const QString confirmMsg = QStringLiteral(
                                        "Подтвердите оформление заказа:\n\n"
-                                       "Тип: %1\n"
-                                       "Название: %2\n"
-                                       "Срок: %3\n"
-                                       "Параметры: %4\n"
-                                       "Файлов: %5\n"
-                                       "Стоимость: %6 BYN"
-                                       )
-                                       .arg(kind, title, m_selectedDeadline.toString(QStringLiteral("dd.MM.yyyy")), paramsList.join(QStringLiteral(", ")))
+                                       "Тип: %1\nНазвание: %2\nСрок: %3\n"
+                                       "Параметры: %4\nФайлов: %5\nСтоимость: %6 BYN")
+                                       .arg(kind, title, m_selectedDeadline.toString(QStringLiteral("dd.MM.yyyy")),
+                                            paramsList.join(QStringLiteral(", ")))
                                        .arg(m_pendingAttachments.size())
-                                       .arg(QString::number(priceDouble, 'f', 2));
+                                       .arg(formatMoney(priceDouble));
 
-        if (!confirmAction(&dlg, QStringLiteral("Подтверждение заказа"), confirmMsg)) {
+        if (!m_uiService.confirmAction(&dlg, QStringLiteral("Подтверждение заказа"), confirmMsg)) {
             return;
         }
 
-        std::vector<Publisher::OrderAttachmentInput> files;
-        files.reserve(static_cast<std::size_t>(m_pendingAttachments.size()));
+        CustomOrderRequest req;
+        req.client = client;
+        req.spec = spec;
+        req.schedule = OrderSchedule{
+                                     Date{m_selectedDeadline.year(), m_selectedDeadline.month(), m_selectedDeadline.day()},
+                                     Date{today.year(), today.month(), today.day()}};
+        req.files.reserve(static_cast<std::size_t>(m_pendingAttachments.size()));
         for (const Attachment &att : m_pendingAttachments) {
-            files.push_back(Publisher::OrderAttachmentInput{
-                att.originalName.toStdString(),
-                att.storedPath.toStdString(),
-                att.sizeBytes
-            });
+            req.files.push_back(OrderAttachmentInput{
+                                                     att.originalName.toStdString(), att.storedPath.toStdString(), att.sizeBytes});
         }
 
         try {
-            Order *ord = m_publisher.createCustomClientOrder(client, spec, files);
+            Order *ord = m_publisher.createCustomClientOrder(req);
             refreshBalance();
             registerOrderNumber(ord);
             const int orderNum = m_orderIdToNumber.value(ord->getId());
             m_pendingAttachments.clear();
             refreshOrders();
-            QMessageBox::information(&dlg, QStringLiteral("Заказ создан"), QStringLiteral("Заказ №%1 оформлен").arg(orderNum));
+            m_uiService.showInfo(&dlg, QStringLiteral("Заказ создан"),
+                                 QStringLiteral("Заказ №%1 оформлен").arg(orderNum));
             dlg.accept();
         } catch (const PublishingSystemException &ex) {
             refreshBalance();
-            QMessageBox::warning(&dlg, QStringLiteral("Ошибка заказа"), QString::fromStdString(ex.what()));
+            m_uiService.showError(&dlg, QStringLiteral("Ошибка заказа"), QString::fromStdString(ex.what()));
         }
     });
 
@@ -771,25 +723,18 @@ void MainWindow::showOrderDialog() {
 }
 
 void MainWindow::refreshBalance() {
-    auto *client = dynamic_cast<Client *>(m_currentUser);
-    int bal = 0;
-    if (client != nullptr) {
-        bal = client->getBalance();
-    }
+    const auto *client = dynamic_cast<const Client *>(m_currentUser);
+    const double bal = (client != nullptr) ? client->getBalance() : 0.0;
     if (ui->balanceValueLabel != nullptr) {
-        ui->balanceValueLabel->setText(QString::number(bal));
+        ui->balanceValueLabel->setText(formatMoney(bal));
     }
 }
 
 void MainWindow::placeCatalogOrder(Item *itemPtr, int quantity, QWidget *parentWidget) {
-    QWidget *msgParent = this;
-    if (parentWidget != nullptr) {
-        msgParent = parentWidget;
-    }
-
+    QWidget *msgParent = (parentWidget != nullptr) ? parentWidget : this;
     auto *client = dynamic_cast<Client *>(m_currentUser);
     if (client == nullptr) {
-        QMessageBox::warning(msgParent, QStringLiteral("Заказ"), QStringLiteral("Войдите как клиент"));
+        m_uiService.showError(msgParent, QStringLiteral("Заказ"), QStringLiteral("Войдите как клиент"));
         return;
     }
     if (itemPtr == nullptr) {
@@ -797,171 +742,93 @@ void MainWindow::placeCatalogOrder(Item *itemPtr, int quantity, QWidget *parentW
     }
 
     const QDate today = QDate::currentDate();
-    QDate deadlineDate = today.addDays(kDefaultDeadlineDays);
-    if (m_selectedDeadline.isValid() && m_selectedDeadline >= today) {
-        deadlineDate = m_selectedDeadline;
-    }
-
+    const QDate deadlineDate = (m_selectedDeadline.isValid() && m_selectedDeadline >= today)
+                                   ? m_selectedDeadline
+                                   : today.addDays(kDefaultDeadlineDays);
     const int qty = std::max(kMinQuantity, quantity);
-    const double totalPriceDouble = itemPtr->calculatePrice() * static_cast<double>(qty);
-    const int totalPrice = static_cast<int>(std::llround(totalPriceDouble));
+    const double totalPriceDouble = std::round((itemPtr->calculatePrice() * static_cast<double>(qty)) * 100.0) / 100.0;
+    const double currentBalance = client->getBalance();
 
-    if (client->getBalance() < totalPrice) {
-        QMessageBox::warning(
-            msgParent,
-            QStringLiteral("Недостаточно средств"),
-            QStringLiteral("Требуется: %1, доступно на балансе: %2").arg(totalPrice).arg(client->getBalance())
-            );
+    if (currentBalance + 1e-9 < totalPriceDouble) {
+        m_uiService.showError(msgParent, QStringLiteral("Недостаточно средств"),
+                              QStringLiteral("Требуется: %1, доступно на балансе: %2")
+                                  .arg(formatMoney(totalPriceDouble), formatMoney(currentBalance)));
         return;
     }
 
     const QString confirmText = QStringLiteral(
-                                    "Оформить заказ?\n\n"
-                                    "Издание: %1\n"
-                                    "Тираж: %2 экз.\n"
-                                    "Срок: %3\n"
-                                    "Стоимость: %4 BYN"
-                                    )
+                                    "Оформить заказ?\n\nИздание: %1\nТираж: %2 экз.\nСрок: %3\nСтоимость: %4 BYN")
                                     .arg(QString::fromStdString(itemPtr->getTitle()))
                                     .arg(qty)
                                     .arg(deadlineDate.toString(QStringLiteral("dd.MM.yyyy")))
-                                    .arg(QString::number(totalPriceDouble, 'f', 2));
+                                    .arg(formatMoney(totalPriceDouble));
 
-    if (!confirmAction(msgParent, QStringLiteral("Подтверждение заказа"), confirmText)) {
+    if (!m_uiService.confirmAction(msgParent, QStringLiteral("Подтверждение заказа"), confirmText)) {
         return;
     }
 
-    const Date deadline{deadlineDate.year(), deadlineDate.month(), deadlineDate.day()};
-    const Date created{today.year(), today.month(), today.day()};
+    const CatalogOrderRequest req{
+                                  client,
+                                  itemPtr->getId(),
+                                  qty,
+                                  OrderSchedule{
+                                                Date{deadlineDate.year(), deadlineDate.month(), deadlineDate.day()},
+                                                Date{today.year(), today.month(), today.day()}}};
 
     try {
-        Order *ord = m_publisher.createCatalogClientOrder(client, itemPtr->getId(), qty, deadline, created);
+        Order *ord = m_publisher.createCatalogClientOrder(req);
         refreshBalance();
         registerOrderNumber(ord);
         refreshOrders();
-        QMessageBox::information(
-            msgParent,
-            QStringLiteral("Заказ оформлен"),
-            QStringLiteral("Заказ №%1 оформлен").arg(m_orderIdToNumber.value(ord->getId()))
-            );
+        m_uiService.showInfo(msgParent, QStringLiteral("Заказ оформлен"),
+                             QStringLiteral("Заказ №%1 оформлен").arg(m_orderIdToNumber.value(ord->getId())));
         if (auto *dlg = qobject_cast<QDialog *>(parentWidget)) {
             dlg->accept();
         }
     } catch (const PublishingSystemException &ex) {
-        QMessageBox::warning(msgParent, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
+        m_uiService.showError(msgParent, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
     }
-}
-
-bool MainWindow::confirmAction(QWidget *parent, const QString &title, const QString &text) {
-    QMessageBox box(QMessageBox::Question, title, text, QMessageBox::NoButton, parent);
-    QPushButton *btnYes = box.addButton(QStringLiteral("Да"), QMessageBox::AcceptRole);
-    box.addButton(QStringLiteral("Нет"), QMessageBox::RejectRole);
-    box.exec();
-    return box.clickedButton() == btnYes;
-}
-
-QString MainWindow::formatItemInfo(const Item *itemPtr) {
-    if (itemPtr == nullptr) {
-        return QStringLiteral("Нет данных об издании");
-    }
-
-    QStringList lines{
-        QStringLiteral("Тип: %1").arg(itemTypeLabel(itemPtr)),
-        QStringLiteral("Название: %1").arg(QString::fromStdString(itemPtr->getTitle())),
-        QStringLiteral("Формат: %1").arg(QString::fromStdString(Item::pageFormatToString(itemPtr->getPageFormat())))
-    };
-
-    if (dynamic_cast<const Book *>(itemPtr) != nullptr || dynamic_cast<const Magazine *>(itemPtr) != nullptr) {
-        lines << QStringLiteral("Тематика: %1").arg(QString::fromStdString(itemPtr->getGenre()))
-              << QStringLiteral("Число страниц: %1").arg(itemPtr->getPages())
-              << QStringLiteral("Год издания: %1").arg(itemPtr->getYear());
-    } else if (const auto *art = dynamic_cast<const Article *>(itemPtr)) {
-        lines << QStringLiteral("Тематика: %1").arg(QString::fromStdString(art->getGenre()))
-              << QStringLiteral("Год публикации: %1").arg(art->getYear())
-              << QStringLiteral("Число томов: %1").arg(art->getVolumes());
-    } else if (const auto *custom = dynamic_cast<const CustomItem *>(itemPtr)) {
-        lines << QStringLiteral("Число страниц: %1").arg(custom->getPages());
-        QString colorText = QStringLiteral("Нет");
-        if (custom->isColorPrint()) {
-            colorText = QStringLiteral("Да");
-        }
-        QString duplexText = QStringLiteral("Нет");
-        if (custom->isTwoSided()) {
-            duplexText = QStringLiteral("Да");
-        }
-        lines << QStringLiteral("Цветная печать: %1").arg(colorText)
-              << QStringLiteral("Двусторонняя печать: %1").arg(duplexText);
-        const QString note = QString::fromStdString(custom->getComment());
-        if (!note.isEmpty()) {
-            lines << QStringLiteral("Примечание: %1").arg(note);
-        }
-    }
-
-    lines << QStringLiteral("Стоимость за экземпляр: %1 BYN").arg(QString::number(itemPtr->calculatePrice(), 'f', 2));
-    return lines.join(QStringLiteral("\n"));
 }
 
 void MainWindow::registerOrderNumber(Order *orderPtr) {
-    if (orderPtr == nullptr) {
-        return;
-    }
-    if (!m_orderIdToNumber.contains(orderPtr->getId())) {
+    if (orderPtr != nullptr && !m_orderIdToNumber.contains(orderPtr->getId())) {
         const int num = m_nextOrderNumber++;
         m_orderIdToNumber.insert(orderPtr->getId(), num);
         m_numberToOrder.insert(num, orderPtr);
     }
 }
 
-int MainWindow::selectedOrderNumber() const {
+Order *MainWindow::findOrderById(int orderId) const {
+    for (Order *ord : m_publisher.getOrders()) {
+        if (ord != nullptr && ord->getId() == orderId) {
+            return ord;
+        }
+    }
+    return nullptr;
+}
+
+Order *MainWindow::selectedOrder() const {
     if (ui->ordersTable == nullptr) {
-        return 0;
+        return nullptr;
     }
     const int row = ui->ordersTable->currentRow();
     if (row < 0) {
-        return 0;
+        return nullptr;
     }
     QTableWidgetItem *numItem = ui->ordersTable->item(row, kOrderNumberCol);
     if (numItem == nullptr) {
-        return 0;
+        return nullptr;
     }
-    return numItem->text().toInt();
-}
-
-QString MainWindow::formatDate(const Date &d) {
-    return QStringLiteral("%1.%2.%3")
-        .arg(d.day, kDayMonthWidth, kDecimalBase, QChar('0'))
-        .arg(d.month, kDayMonthWidth, kDecimalBase, QChar('0'))
-        .arg(d.year);
-}
-
-QString MainWindow::statusLabel(OrderStatus st) {
-    const std::unordered_map<int, QString> labels{
-        {static_cast<int>(OrderStatus::Created), QStringLiteral("Создан")},
-        {static_cast<int>(OrderStatus::Paid), QStringLiteral("Оплачен")},
-        {static_cast<int>(OrderStatus::Done), QStringLiteral("Выполнен")},
-        {static_cast<int>(OrderStatus::Cancelled), QStringLiteral("Отменён")}
-    };
-    const auto it = labels.find(static_cast<int>(st));
-    if (it == labels.end()) {
-        return QStringLiteral("Неизвестно");
+    const QVariant ptrData = numItem->data(Qt::UserRole);
+    if (ptrData.canConvert<Order *>()) {
+        if (auto *ord = ptrData.value<Order *>()) {
+            return ord;
+        }
     }
-    return it->second;
-}
-
-QString MainWindow::itemTypeLabel(const Item *itemPtr) {
-    if (itemPtr == nullptr) {
-        return QStringLiteral("Индивидуальный");
+    if (Order *byNum = m_numberToOrder.value(numItem->text().toInt(), nullptr)) {
+        return byNum;
     }
-    if (dynamic_cast<const Book *>(itemPtr) != nullptr) {
-        return QStringLiteral("Книга");
-    }
-    if (dynamic_cast<const Article *>(itemPtr) != nullptr) {
-        return QStringLiteral("Статья");
-    }
-    if (dynamic_cast<const Magazine *>(itemPtr) != nullptr) {
-        return QStringLiteral("Журнал");
-    }
-    return QStringLiteral("Индивидуальный");
+    return findOrderById(numItem->text().toInt());
 }
 
 void MainWindow::showItemDialog(Item *itemPtr, int initialQuantity) {
@@ -973,7 +840,7 @@ void MainWindow::showItemDialog(Item *itemPtr, int initialQuantity) {
     dlg.setWindowTitle(QStringLiteral("Подробнее об издании"));
     auto *lay = new QVBoxLayout(&dlg);
 
-    auto *info = new QLabel(formatItemInfo(itemPtr), &dlg);
+    auto *info = new QLabel(m_uiService.formatItemSummary(itemPtr, true), &dlg);
     info->setWordWrap(true);
     lay->addWidget(info);
 
@@ -981,30 +848,13 @@ void MainWindow::showItemDialog(Item *itemPtr, int initialQuantity) {
     if (!files.empty()) {
         lay->addWidget(new QLabel(QStringLiteral("Прикреплённые файлы:"), &dlg));
         auto *filesList = new QListWidget(&dlg);
-        for (const AttachedFile &f : files) {
-            auto *it = new QListWidgetItem(
-                QStringLiteral("%1 (%2)").arg(
-                    QString::fromStdString(f.fileName),
-                    AttachmentManager::formatSize(f.sizeBytes)
-                    ),
-                filesList
-                );
-            it->setData(Qt::UserRole, QString::fromStdString(f.filePath));
-        }
+        m_uiService.populateAttachmentsList(filesList, files);
         lay->addWidget(filesList);
 
         auto *btnOpenFile = new QPushButton(QStringLiteral("Открыть выбранный файл"), &dlg);
         lay->addWidget(btnOpenFile);
-        connect(btnOpenFile, &QPushButton::clicked, &dlg, [&dlg, filesList]() {
-            QListWidgetItem *cur = filesList->currentItem();
-            if (cur == nullptr) {
-                return;
-            }
-            try {
-                AttachmentManager::openFile(cur->data(Qt::UserRole).toString());
-            } catch (const PublishingSystemException &ex) {
-                QMessageBox::warning(&dlg, QStringLiteral("Файл"), QString::fromStdString(ex.what()));
-            }
+        connect(btnOpenFile, &QPushButton::clicked, &dlg, [&dlg, filesList, this]() {
+            m_uiService.openAttachmentFromList(&dlg, filesList);
         });
     }
 
@@ -1036,9 +886,7 @@ void MainWindow::showAccountDialog() {
     auto *lay = new QVBoxLayout(&dlg);
 
     auto *hint = new QLabel(
-        QStringLiteral("Удаление аккаунта удалит учётную запись без возможности восстановления"),
-        &dlg
-        );
+        QStringLiteral("Удаление аккаунта удалит учётную запись без возможности восстановления"), &dlg);
     hint->setWordWrap(true);
     lay->addWidget(hint);
 
@@ -1046,7 +894,8 @@ void MainWindow::showAccountDialog() {
     lay->addWidget(btnDel);
 
     connect(btnDel, &QPushButton::clicked, &dlg, [this, &dlg]() {
-        if (!confirmAction(&dlg, QStringLiteral("Удаление учётной записи"), QStringLiteral("Вы уверены? Это действие будет нельзя отменить!"))) {
+        if (!m_uiService.confirmAction(&dlg, QStringLiteral("Удаление учётной записи"),
+                                       QStringLiteral("Вы уверены? Это действие будет нельзя отменить!"))) {
             return;
         }
         dlg.accept();
@@ -1067,107 +916,92 @@ void MainWindow::refreshCatalog(const QString &filter) {
     Collection<Item *> catalogCol;
     for (Item *itemPtr : m_publisher.getCatalog()) {
         if (itemPtr != nullptr) {
-            catalogCol.add(itemPtr);
+            catalogCol += itemPtr;
         }
     }
 
-    const std::vector<Item *> filtered = catalogCol.filter([&q](Item *itemPtr) {
+    const std::vector<Item *> filtered = catalogCol.filter([&q, this](const Item *itemPtr) {
+        if (itemPtr == nullptr) {
+            return false;
+        }
         if (q.isEmpty()) {
             return true;
         }
         const QString title = QString::fromStdString(itemPtr->getTitle());
-        const QString typeStr = itemTypeLabel(itemPtr);
-        QString yearStr = QStringLiteral("-");
-        if (itemPtr->getYear() > 0) {
-            yearStr = QString::number(itemPtr->getYear());
-        }
-        return title.toLower().contains(q)
-               || typeStr.toLower().contains(q)
-               || yearStr.toLower().contains(q);
+        const QString typeStr = m_uiService.itemTypeLabel(itemPtr);
+        const QString yearStr = (itemPtr->getYear() > 0) ? QString::number(itemPtr->getYear()) : QStringLiteral("-");
+        return title.toLower().contains(q) || typeStr.toLower().contains(q) || yearStr.toLower().contains(q);
     });
 
-    int row = 0;
-    for (Item *itemPtr : filtered) {
-        const QString title = QString::fromStdString(itemPtr->getTitle());
-        const QString typeStr = itemTypeLabel(itemPtr);
-        QString yearStr = QStringLiteral("-");
-        if (itemPtr->getYear() > 0) {
-            yearStr = QString::number(itemPtr->getYear());
+    for (std::size_t idx = 0; idx < filtered.size(); ++idx) {
+        Item *itemPtr = filtered[idx];
+        if (itemPtr == nullptr) {
+            continue;
         }
-        const QString priceStr = QString::number(itemPtr->calculatePrice(), 'f', 2);
+        const int row = static_cast<int>(idx);
+        const QString yearStr = (itemPtr->getYear() > 0) ? QString::number(itemPtr->getYear()) : QStringLiteral("-");
 
         ui->catalogTable->insertRow(row);
-        ui->catalogTable->setItem(row, 0, new QTableWidgetItem(title));
-        ui->catalogTable->setItem(row, 1, new QTableWidgetItem(typeStr));
+        ui->catalogTable->setItem(row, 0, new QTableWidgetItem(QString::fromStdString(itemPtr->getTitle())));
+        ui->catalogTable->setItem(row, 1, new QTableWidgetItem(m_uiService.itemTypeLabel(itemPtr)));
         ui->catalogTable->setItem(row, 2, new QTableWidgetItem(yearStr));
-        ui->catalogTable->setItem(row, 3, new QTableWidgetItem(priceStr));
+        ui->catalogTable->setItem(row, 3, new QTableWidgetItem(formatMoney(itemPtr->calculatePrice())));
 
         auto *qtySpin = new QSpinBox(ui->catalogTable);
         qtySpin->setRange(kMinQuantity, kMaxQuantity);
         qtySpin->setValue(kDefaultQuantity);
 
         auto *btnDetails = new QPushButton(QStringLiteral("Подробнее"), ui->catalogTable);
-        const int currentRow = row;
-        connect(btnDetails, &QPushButton::clicked, this, [this, currentRow, itemPtr, qtySpin]() {
-            ui->catalogTable->selectRow(currentRow);
+        connect(btnDetails, &QPushButton::clicked, this, [this, row, itemPtr, qtySpin]() {
+            ui->catalogTable->selectRow(row);
             showItemDialog(itemPtr, qtySpin->value());
         });
 
         auto *btnOrder = new QPushButton(QStringLiteral("Оформить"), ui->catalogTable);
-        connect(btnOrder, &QPushButton::clicked, this, [this, currentRow, itemPtr, qtySpin]() {
-            ui->catalogTable->selectRow(currentRow);
+        connect(btnOrder, &QPushButton::clicked, this, [this, row, itemPtr, qtySpin]() {
+            ui->catalogTable->selectRow(row);
             placeCatalogOrder(itemPtr, qtySpin->value(), this);
         });
 
         ui->catalogTable->setCellWidget(row, kCatalogDetailsCol, btnDetails);
         ui->catalogTable->setCellWidget(row, kCatalogQuantityColumn, qtySpin);
         ui->catalogTable->setCellWidget(row, kCatalogOrderCol, btnOrder);
-
         m_rowToItem.insert(row, itemPtr);
-        ++row;
     }
 
     ui->catalogTable->resizeColumnsToContents();
     ui->catalogTable->resizeRowsToContents();
-
-    if (row > 0) {
+    if (!filtered.empty()) {
         ui->catalogTable->selectRow(0);
     }
 }
 
 void MainWindow::refreshProfile() {
-    if (ui->profileTable == nullptr) {
+    if (ui->profileTable == nullptr || m_currentUser == nullptr) {
         return;
     }
     ui->profileTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
 
     const auto setRowValue = [this](ProfileRow row, const QString &val) {
-        const int idx = static_cast<int>(row);
+        const int idx = std::to_underlying(row);
         if (ui->profileTable->item(idx, kProfileValueColumn) == nullptr) {
             ui->profileTable->setItem(idx, kProfileValueColumn, new QTableWidgetItem());
         }
-        ui->profileTable->item(idx, kProfileValueColumn)->setText(val);
+        if (QTableWidgetItem *valItem = ui->profileTable->item(idx, kProfileValueColumn)) {
+            valItem->setText(val);
+        }
     };
 
-    if (m_currentUser == nullptr) {
-        return;
-    }
-
-    QString loginText;
-    if (m_currentUser->getAuth() != nullptr) {
-        loginText = QString::fromStdString(m_currentUser->getAuth()->getLogin());
-    }
+    const QString loginText = (m_currentUser->getAuth() != nullptr)
+                                  ? QString::fromStdString(m_currentUser->getAuth()->getLogin())
+                                  : QString();
     setRowValue(ProfileRow::Login, loginText);
     setRowValue(ProfileRow::Password, kPasswordMask);
     setRowValue(ProfileRow::Name, QString::fromStdString(m_currentUser->getName()));
     setRowValue(ProfileRow::FirstName, QString::fromStdString(m_currentUser->getFirstName()));
     setRowValue(ProfileRow::LastName, QString::fromStdString(m_currentUser->getLastName()));
-
-    if (const auto *client = dynamic_cast<const Client *>(m_currentUser)) {
-        setRowValue(ProfileRow::Address, QString::fromStdString(client->getAddress()));
-    } else {
-        setRowValue(ProfileRow::Address, QString());
-    }
+    const auto *client = dynamic_cast<const Client *>(m_currentUser);
+    setRowValue(ProfileRow::Address, (client != nullptr) ? QString::fromStdString(client->getAddress()) : QString());
 }
 
 void MainWindow::refreshOrders() {
@@ -1176,7 +1010,7 @@ void MainWindow::refreshOrders() {
     }
     ui->ordersTable->setRowCount(0);
 
-    auto *client = dynamic_cast<Client *>(m_currentUser);
+    const auto *client = dynamic_cast<const Client *>(m_currentUser);
     if (client == nullptr) {
         return;
     }
@@ -1188,20 +1022,23 @@ void MainWindow::refreshOrders() {
         }
 
         registerOrderNumber(ord);
-        const int num = m_orderIdToNumber.value(ord->getId());
+        const int orderId = ord->getId();
+        const int orderNum = m_orderIdToNumber.value(orderId);
         const Item *it = ord->getItem();
+        const QString itemDesc = (it != nullptr)
+                                     ? QStringLiteral("%1 (%2)").arg(QString::fromStdString(it->getTitle()),
+                                                                     m_uiService.itemTypeLabel(it))
+                                     : m_uiService.itemTypeLabel(nullptr);
 
-        QString itemDesc = itemTypeLabel(nullptr);
-        if (it != nullptr) {
-            itemDesc = QStringLiteral("%1 (%2)").arg(QString::fromStdString(it->getTitle()), itemTypeLabel(it));
-        }
+        auto *numCell = new QTableWidgetItem(QString::number(orderNum));
+        numCell->setData(Qt::UserRole, QVariant::fromValue(ord));
 
         ui->ordersTable->insertRow(row);
-        ui->ordersTable->setItem(row, 0, new QTableWidgetItem(QString::number(num)));
+        ui->ordersTable->setItem(row, kOrderNumberCol, numCell);
         ui->ordersTable->setItem(row, 1, new QTableWidgetItem(itemDesc));
-        ui->ordersTable->setItem(row, 2, new QTableWidgetItem(statusLabel(ord->getStatus())));
-        ui->ordersTable->setItem(row, 3, new QTableWidgetItem(QString::number(static_cast<double>(ord->getPayment()), 'f', 2)));
-        ui->ordersTable->setItem(row, 4, new QTableWidgetItem(formatDate(ord->getDeadline())));
+        ui->ordersTable->setItem(row, 2, new QTableWidgetItem(m_uiService.orderStatusLabel(ord->getStatus())));
+        ui->ordersTable->setItem(row, 3, new QTableWidgetItem(formatMoney(ord->getPayment())));
+        ui->ordersTable->setItem(row, 4, new QTableWidgetItem(m_uiService.formatDate(ord->getDeadline())));
 
         auto *btnDetails = new QPushButton(QStringLiteral("Подробнее"), ui->ordersTable);
         connect(btnDetails, &QPushButton::clicked, this, [this, ord]() { showOrderDialogInfo(ord); });
@@ -1211,12 +1048,8 @@ void MainWindow::refreshOrders() {
         const bool canCancel = (ord->getStatus() != OrderStatus::Done
                                 && ord->getStatus() != OrderStatus::Cancelled);
         btnCancel->setEnabled(canCancel);
-        const int orderId = ord->getId();
-        connect(btnCancel, &QPushButton::clicked, this, [this, orderId]() {
-            cancelOrderById(orderId);
-        });
+        connect(btnCancel, &QPushButton::clicked, this, [this, orderId]() { cancelOrderById(orderId); });
         ui->ordersTable->setCellWidget(row, kOrderCancelCol, btnCancel);
-
         ++row;
     }
 }
@@ -1234,19 +1067,14 @@ void MainWindow::showOrderDialogInfo(Order *orderPtr) {
     auto *lay = new QVBoxLayout(&dlg);
 
     const QString info = QStringLiteral(
-                             "Заказ №%1\n"
-                             "Дата оформления: %2\n"
-                             "Срок выполнения: %3\n"
-                             "Статус: %4\n"
-                             "Тип издания: %5\n"
-                             "Стоимость: %6 BYN"
-                             )
+                             "Заказ №%1\nДата оформления: %2\nСрок выполнения: %3\n"
+                             "Статус: %4\nТип издания: %5\nСтоимость: %6 BYN")
                              .arg(orderNum)
-                             .arg(formatDate(orderPtr->getOrderDate()))
-                             .arg(formatDate(orderPtr->getDeadline()))
-                             .arg(statusLabel(orderPtr->getStatus()))
-                             .arg(itemTypeLabel(orderPtr->getItem()))
-                             .arg(QString::number(static_cast<double>(orderPtr->getPayment()), 'f', 2));
+                             .arg(m_uiService.formatDate(orderPtr->getOrderDate()))
+                             .arg(m_uiService.formatDate(orderPtr->getDeadline()))
+                             .arg(m_uiService.orderStatusLabel(orderPtr->getStatus()))
+                             .arg(m_uiService.itemTypeLabel(orderPtr->getItem()))
+                             .arg(formatMoney(orderPtr->getPayment()));
 
     auto *infoLbl = new QLabel(info, &dlg);
     infoLbl->setWordWrap(true);
@@ -1255,20 +1083,7 @@ void MainWindow::showOrderDialogInfo(Order *orderPtr) {
     lay->addWidget(new QLabel(QStringLiteral("Прикреплённые файлы:"), &dlg));
     auto *filesList = new QListWidget(&dlg);
     const auto &files = orderPtr->getAttachments();
-    if (files.empty()) {
-        filesList->addItem(QStringLiteral("Файлы не прикреплены"));
-    } else {
-        for (const AttachedFile &f : files) {
-            auto *it = new QListWidgetItem(
-                QStringLiteral("%1 (%2)").arg(
-                    QString::fromStdString(f.fileName),
-                    AttachmentManager::formatSize(f.sizeBytes)
-                    ),
-                filesList
-                );
-            it->setData(Qt::UserRole, QString::fromStdString(f.filePath));
-        }
-    }
+    m_uiService.populateAttachmentsList(filesList, files, QStringLiteral("Файлы не прикреплены"));
     lay->addWidget(filesList);
 
     auto *btnRow = new QHBoxLayout();
@@ -1280,16 +1095,8 @@ void MainWindow::showOrderDialogInfo(Order *orderPtr) {
     btnRow->addWidget(btnClose);
     lay->addLayout(btnRow);
 
-    connect(btnOpen, &QPushButton::clicked, &dlg, [&dlg, filesList]() {
-        QListWidgetItem *cur = filesList->currentItem();
-        if (cur == nullptr) {
-            return;
-        }
-        try {
-            AttachmentManager::openFile(cur->data(Qt::UserRole).toString());
-        } catch (const PublishingSystemException &ex) {
-            QMessageBox::warning(&dlg, QStringLiteral("Файл"), QString::fromStdString(ex.what()));
-        }
+    connect(btnOpen, &QPushButton::clicked, &dlg, [&dlg, filesList, this]() {
+        m_uiService.openAttachmentFromList(&dlg, filesList);
     });
     connect(btnClose, &QPushButton::clicked, &dlg, &QDialog::accept);
 

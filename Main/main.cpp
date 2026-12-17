@@ -1,16 +1,18 @@
-﻿#include <iostream>
-#include "Person.h"
-#include "Client.h"
-#include "AuthorizationInfo.h"
-#include "IdGenerator.h"
-using namespace std;
+﻿#include <QApplication>
 
+#include "Initializer.h"
+#include "Publisher.h"
+#include "Ui/LoginPage.h"
 
-int main(){
-	Client user ("Ivan", "Ivanov", "Ivanovich", "email", "phone", "Mensk", 666);
-	IdGenerator::generate(&user);
-	user.signUp();
-	user.runAuthorizationLoop();
-	user.print(cout);
-	return 0;
+int main(int argc, char *argv[]) {
+    QApplication app(argc, argv);
+
+    Publisher publisher("Издательский дом", "Минск", "Беларусь");
+    Initializer initializer(publisher);
+    initializer.initData();
+
+    login loginWindow(publisher);
+    loginWindow.show();
+
+    return app.exec();
 }

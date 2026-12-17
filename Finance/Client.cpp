@@ -1,14 +1,22 @@
 #include "Client.h"
 
-#include "Order.h"
-#include "Item.h"
+#include <cmath>
+
 #include "InvalidDataException.h"
+#include "Item.h"
 #include "NotFoundException.h"
+#include "Order.h"
 #include "OrderException.h"
 
 namespace {
 
 constexpr int kMinValidId = 0;
+constexpr double kCentsScale = 100.0;
+constexpr double kEpsilon = 1e-9;
+
+double roundToCents(double value) noexcept {
+    return std::round(value * kCentsScale) / kCentsScale;
+}
 
 } // namespace
 
@@ -22,7 +30,7 @@ Client::Client(const std::string &n,
     : Person(n, fName, lName, em, ph)
     , orders()
     , items()
-    , balance(0)
+    , balance(0.0)
     , address(addr) {
     setBalance(b);
 }
@@ -36,27 +44,29 @@ Item *Client::findItemById(int itemId) const {
 }
 
 void Client::setBalance(double value) {
-    if (value < 0) {
+    if (!std::isfinite(value) || value < 0.0) {
         throw InvalidDataException("balance cannot be negative");
     }
-    balance = value;
+    balance = roundToCents(value);
 }
 
 void Client::deposit(double amount) {
-    if (amount <= 0) {
+    if (!std::isfinite(amount) || amount <= 0.0) {
         throw InvalidDataException("deposit amount must be positive");
     }
-    balance += amount;
+    balance = roundToCents(balance + amount);
 }
 
 void Client::withdraw(double amount) {
-    if (amount <= 0) {
+    if (!std::isfinite(amount) || amount <= 0.0) {
         throw InvalidDataException("withdraw amount must be positive");
     }
-    if (amount > balance) {
+    const double roundedAmount = roundToCents(amount);
+    if (roundedAmount > balance + kEpsilon) {
         throw OrderException("insufficient balance");
     }
-    balance -= amount;
+    const double updated = roundToCents(balance - roundedAmount);
+    balance = (updated < 0.0) ? 0.0 : updated;
 }
 
 void Client::addOrder(Order *orderPtr) {
@@ -78,10 +88,10 @@ void Client::cancelOrder(Order *orderPtr) {
     if (!orders.contains(orderPtr)) {
         throw NotFoundException("order not found in client orders");
     }
-    const int refund = orderPtr->getPayment();
+    const double refund = roundToCents(orderPtr->getPayment());
     orderPtr->setStatus(OrderStatus::Cancelled);
     orders.remove(orderPtr);
-    if (refund > 0) {
+    if (refund > 0.0) {
         deposit(refund);
     }
 }

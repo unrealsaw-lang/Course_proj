@@ -1,0 +1,16 @@
+[
+    {
+        "attachments": [
+        ],
+        "authorLogin": "author",
+        "extraInt": 1,
+        "genre": "Наука",
+        "id": 1,
+        "pageFormat": "A4",
+        "pages": 100,
+        "price": -1,
+        "title": "Тест",
+        "type": "",
+        "year": 2026
+    }
+]

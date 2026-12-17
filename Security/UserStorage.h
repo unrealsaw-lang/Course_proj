@@ -1,6 +1,9 @@
 #pragma once
 
 #include <string>
+#include <string_view>
+#include <vector>
+
 #include "Admin.h"
 #include "Publisher.h"
 
@@ -13,18 +16,17 @@ struct StoredUser {
     std::string firstName;
     std::string lastName;
     std::string address;
-    int balance = 0;
+    double balance = 0.0;
 };
 
 class UserStorage {
 public:
-    explicit UserStorage(std::string dbPath = "publishing_system.sqlite");
+    UserStorage() = default;
 
-    bool init();
+    static std::string getUsersFilePath();
     bool saveUser(const StoredUser &user);
-    bool removeUserByLogin(const std::string &login);
-    int loadUsers(Publisher &publisher);
-
-private:
-    std::string m_dbPath;
+    bool removeUser(std::string_view login);
+    std::vector<StoredUser> loadAllUsers();
+    void loadUsers(Publisher &publisher);
+    void syncFromPublisher(const Publisher &publisher);
 };

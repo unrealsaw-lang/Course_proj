@@ -19,8 +19,8 @@ private:
     int year;
     double customPrice;
     PageFormat pageFormat;
-protected:
     std::vector<AttachedFile> attachments;
+
 public:
     Item();
     Item(int id, const std::string& title, const std::string& genre, int pages, int year,

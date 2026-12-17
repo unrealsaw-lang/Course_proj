@@ -2,8 +2,9 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <iostream>
+#include <format>
 #include <ostream>
+#include <ranges>
 #include <stdexcept>
 #include <type_traits>
 #include <unordered_map>
@@ -12,6 +13,7 @@
 
 template <typename T>
 class Collection {
+
 public:
     using value_type = T;
     using container_type = std::vector<T>;
@@ -22,7 +24,7 @@ public:
     Collection() = default;
     ~Collection() = default;
 
-    void reindex() {
+    void reindex() noexcept {
         m_idToIndex.clear();
         if constexpr (std::is_pointer_v<T>) {
             for (size_type i = 0; i < m_items.size(); ++i) {
@@ -51,67 +53,77 @@ public:
         return true;
     }
 
+    Collection &operator+=(const T &value) {
+        add(value);
+        return *this;
+    }
+
     bool remove(const T &value) {
-        for (size_type i = 0; i < m_items.size(); ++i) {
-            if (m_items[i] == value) {
-                m_items.erase(m_items.begin() + static_cast<std::ptrdiff_t>(i));
-                reindex();
-                return true;
-            }
+        const auto it = std::ranges::find(m_items, value);
+        if (it == m_items.end()) {
+            return false;
         }
-        return false;
+        m_items.erase(it);
+        reindex();
+        return true;
+    }
+
+    Collection &operator-=(const T &value) {
+        remove(value);
+        return *this;
     }
 
     template <typename Predicate>
     size_type removeIf(Predicate pred) {
-        const auto oldSize = m_items.size();
-        m_items.erase(std::remove_if(m_items.begin(), m_items.end(), pred), m_items.end());
-        const auto removedCount = oldSize - m_items.size();
-        if (removedCount > 0) {
-            reindex();
+        const auto removed = std::ranges::remove_if(m_items, pred);
+        if (removed.empty()) {
+            return 0;
         }
-        return removedCount;
+        const auto count = static_cast<size_type>(std::ranges::distance(removed));
+        m_items.erase(removed.begin(), removed.end());
+        reindex();
+        return count;
     }
 
     bool removeById(int id) {
-        if constexpr (std::is_pointer_v<T>) {
-            for (size_type i = 0; i < m_items.size(); ++i) {
-                if (m_items[i] != nullptr && m_items[i]->getId() == id) {
-                    m_items.erase(m_items.begin() + static_cast<std::ptrdiff_t>(i));
-                    reindex();
-                    return true;
-                }
+        if constexpr (!std::is_pointer_v<T>) {
+            return false;
+        } else {
+            const auto it = std::ranges::find_if(m_items, [id](const T &item) {
+                return item != nullptr && item->getId() == id;
+            });
+            if (it == m_items.end()) {
+                return false;
             }
+            m_items.erase(it);
+            reindex();
+            return true;
         }
-        return false;
     }
 
     T findById(int id) const {
-        if constexpr (std::is_pointer_v<T>) {
-            const auto indexed = m_idToIndex.find(id);
-            if (indexed != m_idToIndex.end() && indexed->second < m_items.size()) {
-                T candidate = m_items[indexed->second];
-                if (candidate != nullptr && candidate->getId() == id) {
+        if constexpr (!std::is_pointer_v<T>) {
+            return T{};
+        } else {
+            if (const auto indexed = m_idToIndex.find(id);
+                indexed != m_idToIndex.end() && indexed->second < m_items.size()) {
+                if (const auto candidate = m_items[indexed->second];
+                    candidate != nullptr && candidate->getId() == id) {
                     return candidate;
                 }
             }
-            for (const T &item : m_items) {
-                if (item != nullptr && item->getId() == id) {
-                    return item;
-                }
-            }
-            return nullptr;
-        } else {
-            return T{};
+            const auto it = std::ranges::find_if(m_items, [id](const T &item) {
+                return item != nullptr && item->getId() == id;
+            });
+            return (it != m_items.end()) ? *it : nullptr;
         }
     }
 
     template <typename Predicate>
     T findFirst(Predicate pred) const {
-        for (const T &item : m_items) {
-            if (pred(item)) {
-                return item;
-            }
+        const auto it = std::ranges::find_if(m_items, pred);
+        if (it != m_items.end()) {
+            return *it;
         }
         if constexpr (std::is_pointer_v<T>) {
             return nullptr;
@@ -123,7 +135,7 @@ public:
     template <typename Predicate>
     std::vector<T> filter(Predicate pred) const {
         std::vector<T> result;
-        for (const T &item : m_items) {
+        for (const auto &item : m_items) {
             if (pred(item)) {
                 result.push_back(item);
             }
@@ -132,72 +144,51 @@ public:
     }
 
     bool contains(const T &value) const {
-        return std::find(m_items.begin(), m_items.end(), value) != m_items.end();
-    }
-
-    int indexOf(const T &value) const {
-        for (size_type i = 0; i < m_items.size(); ++i) {
-            if (m_items[i] == value) {
-                return static_cast<int>(i);
-            }
-        }
-        return -1;
+        return std::ranges::find(m_items, value) != m_items.end();
     }
 
     T get(int index) const {
-        if (index < 0 || index >= static_cast<int>(m_items.size())) {
+        if (index < 0 || static_cast<size_type>(index) >= m_items.size()) {
             throw std::out_of_range("Index out of range");
         }
         return m_items[static_cast<size_type>(index)];
     }
 
-    T &operator[](size_type index) {
+    T &operator[](size_type index) noexcept {
         return m_items[index];
     }
 
-    const T &operator[](size_type index) const {
+    const T &operator[](size_type index) const noexcept {
         return m_items[index];
     }
 
-    size_type size() const noexcept {
-        return m_items.size();
-    }
-
-    int getSize() const noexcept {
-        return static_cast<int>(m_items.size());
-    }
-
-    bool empty() const noexcept {
-        return m_items.empty();
-    }
+    size_type size() const noexcept { return m_items.size(); }
+    bool empty() const noexcept { return m_items.empty(); }
 
     void clear() noexcept {
         m_items.clear();
         m_idToIndex.clear();
     }
 
-    const std::vector<T> &items() const noexcept {
-        return m_items;
-    }
+    const std::vector<T> &items() const noexcept { return m_items; }
+    std::vector<T> &items() noexcept { return m_items; }
 
-    std::vector<T> &items() noexcept {
-        return m_items;
-    }
-
-    void print(std::ostream &os = std::cout) const {
-        for (size_type i = 0; i < m_items.size(); ++i) {
-            os << "\nObject " << i + 1 << "): ";
+    friend std::ostream &operator<<(std::ostream &os, const Collection<T> &col) {
+        os << std::format("[Collection size={}]\n", col.m_items.size());
+        for (size_type i = 0; i < col.m_items.size(); ++i) {
+            os << std::format("  #{}: ", i + 1);
             if constexpr (std::is_pointer_v<T>) {
-                if (m_items[i] != nullptr) {
-                    os << *m_items[i];
+                if (col.m_items[i] != nullptr) {
+                    os << *col.m_items[i];
                 } else {
                     os << "nullptr";
                 }
             } else {
-                os << m_items[i];
+                os << col.m_items[i];
             }
-            os << "\n";
+            os << '\n';
         }
+        return os;
     }
 
     iterator begin() noexcept { return m_items.begin(); }

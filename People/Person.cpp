@@ -74,5 +74,5 @@ bool Person::checkLogin(const std::string &login, const std::string &password) c
     if (authorization == nullptr) {
         return false;
     }
-    return authorization->checkDocuments(login, password);
+    return authorization->getLogin() == login && authorization->getPassword() == password;
 }

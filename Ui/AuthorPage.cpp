@@ -1,9 +1,10 @@
 #include "Ui/AuthorPage.h"
 #include "ui_AuthorPage.h"
 
-#include <algorithm>
-#include <array>
 #include <cmath>
+#include <cstddef>
+#include <utility>
+#include <vector>
 
 #include <QComboBox>
 #include <QDate>
@@ -25,12 +26,13 @@
 #include <QVBoxLayout>
 
 #include "Article.h"
+#include "AttachmentService.h"
 #include "AuthorizationInfo.h"
 #include "Book.h"
 #include "Collection.h"
 #include "PublishingSystemException.h"
-#include "WorkStorage.h"
 #include "Ui/LoginPage.h"
+#include "WorkStorage.h"
 
 namespace {
 
@@ -43,6 +45,8 @@ constexpr int kWorksTypeColumn = 2;
 constexpr int kWorksActionColumn = 3;
 constexpr int kProfileLabelColumn = 0;
 constexpr int kProfileValueColumn = 1;
+constexpr int kPriceFieldMaxWidth = 130;
+constexpr int kPriceDecimals = 2;
 
 enum class AuthorTabIndex : int {
     Works = 0,
@@ -68,8 +72,8 @@ void fitTable(QTableWidget *table) {
     }
     table->resizeColumnsToContents();
     table->resizeRowsToContents();
-    if (table->horizontalHeader() != nullptr) {
-        table->horizontalHeader()->setStretchLastSection(true);
+    if (QHeaderView *header = table->horizontalHeader()) {
+        header->setStretchLastSection(true);
     }
 }
 
@@ -89,9 +93,40 @@ bool parseBynPrice(const QString &rawText, double &outPrice) {
 }
 
 QString formatByn(double amount) {
-    return QString::number(amount, 'f', 2);
+    return QString::number(amount, 'f', kPriceDecimals);
 }
 
+QString workKindLabel(const Item *itemPtr) {
+    if (dynamic_cast<const Book *>(itemPtr) != nullptr) {
+        return QStringLiteral("Книга");
+    }
+    return QStringLiteral("Статья");
+}
+
+void attachToItem(Publisher &publisher, int itemId, const Attachment &att) {
+    AttachmentRequest req;
+    req.ownerId = itemId;
+    req.fileName = att.originalName.toStdString();
+    req.filePath = att.storedPath.toStdString();
+    req.sizeBytes = att.sizeBytes;
+    publisher.attachItemFile(req);
+}
+
+void persistWork(const Author &author, const Item &workItem) {
+    WorkStorage storage;
+    StoredWork record;
+    if (const auto *auth = author.getAuth()) {
+        record.authorLogin = auth->getLogin();
+    }
+    record.title = workItem.getTitle();
+    record.genre = workItem.getGenre();
+    record.year = workItem.getYear();
+    record.pages = workItem.getPages();
+    for (const AttachedFile &f : workItem.getAttachments()) {
+        record.attachments.push_back(f);
+    }
+    (void)storage.saveWork(record);
+}
 } // namespace
 
 AuthorWindow::AuthorWindow(Publisher &publisher, Author *author, QWidget *parent)
@@ -103,7 +138,7 @@ AuthorWindow::AuthorWindow(Publisher &publisher, Author *author, QWidget *parent
 
     prepareProfileCells();
     bindSignals();
-    switchPage(static_cast<int>(AuthorTabIndex::Works));
+    switchPage(std::to_underlying(AuthorTabIndex::Works));
 
     refreshWorks();
     refreshProfile();
@@ -111,10 +146,11 @@ AuthorWindow::AuthorWindow(Publisher &publisher, Author *author, QWidget *parent
 
 AuthorWindow::~AuthorWindow() {
     delete ui;
+    ui = nullptr;
 }
 
 void AuthorWindow::prepareProfileCells() {
-    if (ui->profileTable == nullptr) {
+    if (ui == nullptr || ui->profileTable == nullptr) {
         return;
     }
 
@@ -122,9 +158,11 @@ void AuthorWindow::prepareProfileCells() {
         if (ui->profileTable->item(r, kProfileLabelColumn) == nullptr) {
             ui->profileTable->setItem(r, kProfileLabelColumn, new QTableWidgetItem());
         }
-        Qt::ItemFlags labelFlags = ui->profileTable->item(r, kProfileLabelColumn)->flags();
-        labelFlags &= ~Qt::ItemIsEditable;
-        ui->profileTable->item(r, kProfileLabelColumn)->setFlags(labelFlags);
+        if (QTableWidgetItem *labelItem = ui->profileTable->item(r, kProfileLabelColumn)) {
+            Qt::ItemFlags labelFlags = labelItem->flags();
+            labelFlags &= ~Qt::ItemIsEditable;
+            labelItem->setFlags(labelFlags);
+        }
 
         if (ui->profileTable->item(r, kProfileValueColumn) == nullptr) {
             ui->profileTable->setItem(r, kProfileValueColumn, new QTableWidgetItem());
@@ -133,61 +171,82 @@ void AuthorWindow::prepareProfileCells() {
 }
 
 void AuthorWindow::switchPage(int pageIndex) {
+    if (ui == nullptr) {
+        return;
+    }
     if (ui->btnWorks != nullptr) {
-        ui->btnWorks->setChecked(pageIndex == static_cast<int>(AuthorTabIndex::Works));
+        ui->btnWorks->setChecked(pageIndex == std::to_underlying(AuthorTabIndex::Works));
     }
     if (ui->btnProfile != nullptr) {
-        ui->btnProfile->setChecked(pageIndex == static_cast<int>(AuthorTabIndex::Profile));
+        ui->btnProfile->setChecked(pageIndex == std::to_underlying(AuthorTabIndex::Profile));
     }
     if (ui->m_stack != nullptr && pageIndex >= 0 && pageIndex < ui->m_stack->count()) {
         ui->m_stack->setCurrentIndex(pageIndex);
     }
 
-    if (pageIndex == static_cast<int>(AuthorTabIndex::Works)) {
-        QString filter;
-        if (ui->searchEdit != nullptr) {
-            filter = ui->searchEdit->text();
-        }
+    if (pageIndex == std::to_underlying(AuthorTabIndex::Works)) {
+        const QString filter = (ui->searchEdit != nullptr) ? ui->searchEdit->text() : QString();
         refreshWorks(filter);
-    } else if (pageIndex == static_cast<int>(AuthorTabIndex::Profile)) {
+    } else if (pageIndex == std::to_underlying(AuthorTabIndex::Profile)) {
         refreshProfile();
     }
 }
 
 void AuthorWindow::bindSignals() {
-    connect(ui->btnWorks, &QPushButton::clicked, this, [this]() {
-        switchPage(static_cast<int>(AuthorTabIndex::Works));
-    });
-    connect(ui->btnProfile, &QPushButton::clicked, this, [this]() {
-        switchPage(static_cast<int>(AuthorTabIndex::Profile));
-    });
-    connect(ui->btnLogout, &QPushButton::clicked, this, [this]() {
-        auto *loginWin = new login(m_publisher);
-        loginWin->show();
-        hide();
-        QTimer::singleShot(0, this, [this]() { deleteLater(); });
-    });
+    if (ui == nullptr) {
+        return;
+    }
+    if (ui->btnWorks != nullptr) {
+        connect(ui->btnWorks, &QPushButton::clicked, this, [this]() {
+            switchPage(std::to_underlying(AuthorTabIndex::Works));
+        });
+    }
+    if (ui->btnProfile != nullptr) {
+        connect(ui->btnProfile, &QPushButton::clicked, this, [this]() {
+            switchPage(std::to_underlying(AuthorTabIndex::Profile));
+        });
+    }
+    if (ui->btnLogout != nullptr) {
+        connect(ui->btnLogout, &QPushButton::clicked, this, [this]() {
+            auto *loginWin = new login(m_publisher);
+            loginWin->show();
+            hide();
+            QTimer::singleShot(0, this, [this]() { deleteLater(); });
+        });
+    }
 
-    connect(ui->btnPublishWork, &QPushButton::clicked, this, [this]() { showPublishDialog(); });
-    connect(ui->searchEdit, &QLineEdit::textChanged, this, [this](const QString &txt) { refreshWorks(txt); });
-    connect(ui->worksTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
-        if (ui->worksTable == nullptr || m_author == nullptr) {
-            return;
-        }
-        QTableWidgetItem *idItem = ui->worksTable->item(row, kWorksNumberColumn);
-        if (idItem == nullptr) {
-            return;
-        }
-        const int rowNum = idItem->text().toInt();
-        const auto &works = m_author->getWorks();
-        if (rowNum >= 1 && rowNum <= static_cast<int>(works.size())) {
-            showWorkDialog(works[static_cast<std::size_t>(rowNum - 1)]);
-        }
-    });
+    if (ui->btnPublishWork != nullptr) {
+        connect(ui->btnPublishWork, &QPushButton::clicked, this, [this]() { showPublishDialog(); });
+    }
+    if (ui->searchEdit != nullptr) {
+        connect(ui->searchEdit, &QLineEdit::textChanged, this, [this](const QString &txt) { refreshWorks(txt); });
+    }
+    if (ui->worksTable != nullptr) {
+        connect(ui->worksTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
+            if (ui == nullptr || ui->worksTable == nullptr || m_author == nullptr) {
+                return;
+            }
+            const QTableWidgetItem *idItem = ui->worksTable->item(row, kWorksNumberColumn);
+            if (idItem == nullptr) {
+                return;
+            }
+            const int rowNum = idItem->text().toInt();
+            const auto &works = m_author->getWorks();
+            if (rowNum >= 1 && static_cast<std::size_t>(rowNum) <= works.size()) {
+                showWorkDialog(works[static_cast<std::size_t>(rowNum - 1)]);
+            }
+        });
+    }
 
-    connect(ui->btnEdit, &QPushButton::clicked, this, [this]() { beginProfileEdit(); });
-    connect(ui->btnSave, &QPushButton::clicked, this, [this]() { saveProfileChanges(); });
-    connect(ui->btnDeleteAccount, &QPushButton::clicked, this, [this]() { showAccountDialog(); });
+    if (ui->btnEdit != nullptr) {
+        connect(ui->btnEdit, &QPushButton::clicked, this, [this]() { beginProfileEdit(); });
+    }
+    if (ui->btnSave != nullptr) {
+        connect(ui->btnSave, &QPushButton::clicked, this, [this]() { saveProfileChanges(); });
+    }
+    if (ui->btnDeleteAccount != nullptr) {
+        connect(ui->btnDeleteAccount, &QPushButton::clicked, this, [this]() { showAccountDialog(); });
+    }
 }
 
 bool AuthorWindow::confirmAction(QWidget *parent, const QString &title, const QString &text) {
@@ -222,9 +281,12 @@ QString AuthorWindow::formatWorkInfo(const Item *itemPtr) {
 }
 
 void AuthorWindow::beginProfileEdit() {
-    if (m_author != nullptr && m_author->getAuth() != nullptr && ui->profileTable != nullptr) {
+    if (ui == nullptr || ui->profileTable == nullptr) {
+        return;
+    }
+    if (m_author != nullptr && m_author->getAuth() != nullptr) {
         QTableWidgetItem *passItem = ui->profileTable->item(
-            static_cast<int>(AuthorProfileRow::Password),
+            std::to_underlying(AuthorProfileRow::Password),
             kProfileValueColumn
             );
         if (passItem != nullptr) {
@@ -234,7 +296,9 @@ void AuthorWindow::beginProfileEdit() {
             QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed
             );
         ui->profileTable->setCurrentCell(0, kProfileValueColumn);
-        ui->profileTable->editItem(ui->profileTable->item(0, kProfileValueColumn));
+        if (QTableWidgetItem *firstItem = ui->profileTable->item(0, kProfileValueColumn)) {
+            ui->profileTable->editItem(firstItem);
+        }
     }
     if (ui->bioEdit != nullptr) {
         ui->bioEdit->setReadOnly(false);
@@ -242,12 +306,12 @@ void AuthorWindow::beginProfileEdit() {
 }
 
 void AuthorWindow::saveProfileChanges() {
-    if (m_author == nullptr || ui->profileTable == nullptr) {
+    if (ui == nullptr || m_author == nullptr || ui->profileTable == nullptr) {
         return;
     }
 
     const auto readRow = [this](AuthorProfileRow row) -> QString {
-        QTableWidgetItem *item = ui->profileTable->item(static_cast<int>(row), kProfileValueColumn);
+        const QTableWidgetItem *item = ui->profileTable->item(std::to_underlying(row), kProfileValueColumn);
         if (item == nullptr) {
             return QString();
         }
@@ -264,6 +328,7 @@ void AuthorWindow::saveProfileChanges() {
             if (!newPass.isEmpty() && newPass != kPasswordMask) {
                 m_author->getAuth()->setPassword(newPass.toStdString());
             }
+            m_publisher.syncAuthIndex(m_author);
         }
         const QString newName = readRow(AuthorProfileRow::Name);
         if (!newName.isEmpty()) {
@@ -281,7 +346,7 @@ void AuthorWindow::saveProfileChanges() {
 
     ui->profileTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     QTableWidgetItem *passItem = ui->profileTable->item(
-        static_cast<int>(AuthorProfileRow::Password),
+        std::to_underlying(AuthorProfileRow::Password),
         kProfileValueColumn
         );
     if (passItem != nullptr) {
@@ -334,7 +399,7 @@ void AuthorWindow::showPublishDialog() {
 
     auto *priceEdit = new QLineEdit(&dlg);
     priceEdit->setPlaceholderText(QStringLiteral("Стоимость"));
-    priceEdit->setMaximumWidth(130);
+    priceEdit->setMaximumWidth(kPriceFieldMaxWidth);
 
     auto *btnParse = new QPushButton(QStringLiteral("Авто-разбор рукописи"), &dlg);
     auto *btnPublish = new QPushButton(QStringLiteral("Опубликовать"), &dlg);
@@ -512,19 +577,12 @@ void AuthorWindow::showPublishDialog() {
         }
 
         const QString trimmedField = fieldEdit->text().trimmed();
-        QString field = QStringLiteral("Общее");
-        if (!trimmedField.isEmpty()) {
-            field = trimmedField;
-        }
+        const QString field = trimmedField.isEmpty() ? QStringLiteral("Общее") : trimmedField;
 
         const bool isBookType = (typeCombo->currentText() == QStringLiteral("Книга"));
         int countVal = countEdit->text().toInt();
         if (countVal <= 0) {
-            if (isBookType) {
-                countVal = kDefaultBookPages;
-            } else {
-                countVal = kDefaultArticleVolumes;
-            }
+            countVal = isBookType ? kDefaultBookPages : kDefaultArticleVolumes;
         }
 
         const int year = QDate::currentDate().year();
@@ -566,14 +624,11 @@ void AuthorWindow::showPublishDialog() {
 
             if (published != nullptr) {
                 for (const Attachment &att : m_pendingAttachments) {
-                    m_publisher.attachItemFile(
-                        published->getId(),
-                        att.originalName.toStdString(),
-                        att.storedPath.toStdString(),
-                        att.sizeBytes
-                        );
+                    attachToItem(m_publisher, published->getId(), att);
                 }
-                WorkStorage().saveWork(*m_author, *published);
+                if (m_author != nullptr) {
+                    persistWork(*m_author, *published);
+                }
             }
         } catch (const PublishingSystemException &ex) {
             QMessageBox::warning(&dlg, QStringLiteral("Ошибка публикации"), QString::fromStdString(ex.what()));
@@ -581,10 +636,7 @@ void AuthorWindow::showPublishDialog() {
         }
 
         m_pendingAttachments.clear();
-        QString filter;
-        if (ui->searchEdit != nullptr) {
-            filter = ui->searchEdit->text();
-        }
+        const QString filter = (ui != nullptr && ui->searchEdit != nullptr) ? ui->searchEdit->text() : QString();
         refreshWorks(filter);
         QMessageBox::information(&dlg, QStringLiteral("Опубликовано"), QStringLiteral("Работа опубликована в каталоге."));
         dlg.accept();
@@ -624,7 +676,7 @@ void AuthorWindow::showAccountDialog() {
 }
 
 void AuthorWindow::refreshWorks(const QString &filter) {
-    if (ui->worksTable == nullptr) {
+    if (ui == nullptr || ui->worksTable == nullptr) {
         return;
     }
     ui->worksTable->setRowCount(0);
@@ -642,32 +694,28 @@ void AuthorWindow::refreshWorks(const QString &filter) {
         }
     }
 
-    const std::vector<Item *> filtered = worksCol.filter([&q](Item *itemPtr) {
+    const std::vector<Item *> filtered = worksCol.filter([&q](const Item *itemPtr) {
+        if (itemPtr == nullptr) {
+            return false;
+        }
         if (q.isEmpty()) {
             return true;
         }
         const QString title = QString::fromStdString(itemPtr->getTitle());
-        QString kind = QStringLiteral("Статья");
-        if (dynamic_cast<Book *>(itemPtr) != nullptr) {
-            kind = QStringLiteral("Книга");
-        }
+        const QString kind = workKindLabel(itemPtr);
         return title.toLower().contains(q) || kind.toLower().contains(q);
     });
 
     int tableRow = 0;
-    for (std::size_t i = 0; i < filtered.size(); ++i) {
-        Item *itemPtr = filtered[i];
+    for (Item *itemPtr : filtered) {
         if (itemPtr == nullptr) {
             continue;
         }
 
         const QString title = QString::fromStdString(itemPtr->getTitle());
-        QString kind = QStringLiteral("Статья");
-        if (dynamic_cast<Book *>(itemPtr) != nullptr) {
-            kind = QStringLiteral("Книга");
-        }
-
+        const QString kind = workKindLabel(itemPtr);
         const QString numStr = QString::number(tableRow + 1);
+
         if (!q.isEmpty() && !numStr.contains(q)) {
             const bool matchesText = title.toLower().contains(q) || kind.toLower().contains(q);
             if (!matchesText) {
@@ -683,7 +731,9 @@ void AuthorWindow::refreshWorks(const QString &filter) {
         auto *btnDetails = new QPushButton(QStringLiteral("Подробнее"), ui->worksTable);
         const int currentRow = tableRow;
         connect(btnDetails, &QPushButton::clicked, this, [this, currentRow, itemPtr]() {
-            ui->worksTable->selectRow(currentRow);
+            if (ui != nullptr && ui->worksTable != nullptr) {
+                ui->worksTable->selectRow(currentRow);
+            }
             showWorkDialog(itemPtr);
         });
         ui->worksTable->setCellWidget(tableRow, kWorksActionColumn, btnDetails);
@@ -699,7 +749,7 @@ void AuthorWindow::refreshWorks(const QString &filter) {
 }
 
 void AuthorWindow::refreshProfile() {
-    if (ui->profileTable == nullptr) {
+    if (ui == nullptr || ui->profileTable == nullptr) {
         return;
     }
     ui->profileTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -714,17 +764,21 @@ void AuthorWindow::refreshProfile() {
     if (m_author->getAuth() != nullptr) {
         loginText = QString::fromStdString(m_author->getAuth()->getLogin());
     }
-    ui->profileTable->item(static_cast<int>(AuthorProfileRow::Login), kProfileValueColumn)->setText(loginText);
-    ui->profileTable->item(static_cast<int>(AuthorProfileRow::Password), kProfileValueColumn)->setText(kPasswordMask);
-    ui->profileTable->item(static_cast<int>(AuthorProfileRow::Name), kProfileValueColumn)->setText(
-        QString::fromStdString(m_author->getName())
-        );
-    ui->profileTable->item(static_cast<int>(AuthorProfileRow::FirstName), kProfileValueColumn)->setText(
-        QString::fromStdString(m_author->getFirstName())
-        );
-    ui->profileTable->item(static_cast<int>(AuthorProfileRow::LastName), kProfileValueColumn)->setText(
-        QString::fromStdString(m_author->getLastName())
-        );
+    if (QTableWidgetItem *loginItem = ui->profileTable->item(std::to_underlying(AuthorProfileRow::Login), kProfileValueColumn)) {
+        loginItem->setText(loginText);
+    }
+    if (QTableWidgetItem *passItem = ui->profileTable->item(std::to_underlying(AuthorProfileRow::Password), kProfileValueColumn)) {
+        passItem->setText(kPasswordMask);
+    }
+    if (QTableWidgetItem *nameItem = ui->profileTable->item(std::to_underlying(AuthorProfileRow::Name), kProfileValueColumn)) {
+        nameItem->setText(QString::fromStdString(m_author->getName()));
+    }
+    if (QTableWidgetItem *firstItem = ui->profileTable->item(std::to_underlying(AuthorProfileRow::FirstName), kProfileValueColumn)) {
+        firstItem->setText(QString::fromStdString(m_author->getFirstName()));
+    }
+    if (QTableWidgetItem *lastItem = ui->profileTable->item(std::to_underlying(AuthorProfileRow::LastName), kProfileValueColumn)) {
+        lastItem->setText(QString::fromStdString(m_author->getLastName()));
+    }
     if (ui->bioEdit != nullptr) {
         ui->bioEdit->setPlainText(QString::fromStdString(m_author->getBiography()));
     }
@@ -755,27 +809,22 @@ void AuthorWindow::showWorkDialog(Item *itemPtr) {
     auto *yearEdit = new QLineEdit(QString::number(itemPtr->getYear()), &dlg);
     lay->addWidget(yearEdit);
 
-    const bool isBook = dynamic_cast<Book *>(itemPtr) != nullptr;
+    const bool isBook = (dynamic_cast<const Book *>(itemPtr) != nullptr);
     auto *art = dynamic_cast<Article *>(itemPtr);
 
-    QString countLabelText = QStringLiteral("Количество томов:");
-    if (isBook) {
-        countLabelText = QStringLiteral("Количество страниц:");
-    }
-    int countValue = itemPtr->getPages();
-    if (art != nullptr) {
-        countValue = art->getVolumes();
-    }
+    const QString countLabelText = isBook
+                                       ? QStringLiteral("Количество страниц:")
+                                       : QStringLiteral("Количество томов:");
+    const int countValue = (art != nullptr) ? art->getVolumes() : itemPtr->getPages();
 
     lay->addWidget(new QLabel(countLabelText, &dlg));
     auto *countEdit = new QLineEdit(QString::number(countValue), &dlg);
     lay->addWidget(countEdit);
 
     lay->addWidget(new QLabel(QStringLiteral("Стоимость (BYN):"), &dlg));
-    QString initialPrice;
-    if (itemPtr->getCustomPrice() >= 0.0) {
-        initialPrice = formatByn(itemPtr->getCustomPrice());
-    }
+    const QString initialPrice = (itemPtr->getCustomPrice() >= 0.0)
+                                     ? formatByn(itemPtr->getCustomPrice())
+                                     : QString();
     auto *priceEdit = new QLineEdit(initialPrice, &dlg);
     priceEdit->setPlaceholderText(QStringLiteral("Стоимость"));
     lay->addWidget(priceEdit);
@@ -817,14 +866,9 @@ void AuthorWindow::showWorkDialog(Item *itemPtr) {
         try {
             AttachmentManager::validateFile(path, static_cast<int>(itemPtr->getAttachments().size()));
             const Attachment att = AttachmentManager::copyToStorage(path);
-            m_publisher.attachItemFile(
-                itemPtr->getId(),
-                att.originalName.toStdString(),
-                att.storedPath.toStdString(),
-                att.sizeBytes
-                );
+            attachToItem(m_publisher, itemPtr->getId(), att);
             if (m_author != nullptr) {
-                WorkStorage().saveWork(*m_author, *itemPtr);
+                persistWork(*m_author, *itemPtr);
             }
             reloadFiles();
         } catch (const PublishingSystemException &ex) {
@@ -833,7 +877,7 @@ void AuthorWindow::showWorkDialog(Item *itemPtr) {
     });
 
     connect(btnOpenFile, &QPushButton::clicked, &dlg, [&dlg, filesList]() {
-        QListWidgetItem *cur = filesList->currentItem();
+        const QListWidgetItem *cur = filesList->currentItem();
         if (cur == nullptr) {
             return;
         }
@@ -850,12 +894,12 @@ void AuthorWindow::showWorkDialog(Item *itemPtr) {
             return;
         }
         const auto &files = itemPtr->getAttachments();
-        if (r < static_cast<int>(files.size())) {
+        if (static_cast<std::size_t>(r) < files.size()) {
             try {
-                QFile::remove(QString::fromStdString(files[r].filePath));
+                QFile::remove(QString::fromStdString(files[static_cast<std::size_t>(r)].filePath));
                 m_publisher.removeItemFile(itemPtr->getId(), static_cast<std::size_t>(r));
                 if (m_author != nullptr) {
-                    WorkStorage().saveWork(*m_author, *itemPtr);
+                    persistWork(*m_author, *itemPtr);
                 }
                 reloadFiles();
             } catch (const PublishingSystemException &ex) {
@@ -890,9 +934,6 @@ void AuthorWindow::showWorkDialog(Item *itemPtr) {
             return;
         }
 
-        const std::string oldTitle = itemPtr->getTitle();
-        const int oldYear = itemPtr->getYear();
-
         const QString newField = fieldEdit->text().trimmed();
         if (!newField.isEmpty()) {
             itemPtr->setGenre(newField.toStdString());
@@ -925,16 +966,10 @@ void AuthorWindow::showWorkDialog(Item *itemPtr) {
         itemPtr->setTitle(newTitle.toStdString());
 
         if (m_author != nullptr) {
-            if (m_author->getAuth() != nullptr && (oldTitle != itemPtr->getTitle() || oldYear != itemPtr->getYear())) {
-                WorkStorage().deleteWork(m_author->getAuth()->getLogin(), oldTitle, oldYear);
-            }
-            WorkStorage().saveWork(*m_author, *itemPtr);
+            persistWork(*m_author, *itemPtr);
         }
 
-        QString filter;
-        if (ui->searchEdit != nullptr) {
-            filter = ui->searchEdit->text();
-        }
+        const QString filter = (ui != nullptr && ui->searchEdit != nullptr) ? ui->searchEdit->text() : QString();
         refreshWorks(filter);
         QMessageBox::information(&dlg, QStringLiteral("Сохранено"), QStringLiteral("Изменения работы сохранены."));
         dlg.accept();
@@ -945,22 +980,12 @@ void AuthorWindow::showWorkDialog(Item *itemPtr) {
             return;
         }
         try {
-            if (m_author != nullptr && m_author->getAuth() != nullptr) {
-                WorkStorage().deleteWork(
-                    m_author->getAuth()->getLogin(),
-                    itemPtr->getTitle(),
-                    itemPtr->getYear()
-                    );
-            }
             const int workId = itemPtr->getId();
             m_publisher.removeItemById(workId);
             if (m_author != nullptr) {
                 m_author->removeWork(itemPtr);
             }
-            QString filter;
-            if (ui->searchEdit != nullptr) {
-                filter = ui->searchEdit->text();
-            }
+            const QString filter = (ui != nullptr && ui->searchEdit != nullptr) ? ui->searchEdit->text() : QString();
             refreshWorks(filter);
             QMessageBox::information(&dlg, QStringLiteral("Удаление"), QStringLiteral("Работа удалена."));
             dlg.accept();

@@ -8,6 +8,7 @@
 #include "Attachment.h"
 #include "Order.h"
 #include "Publisher.h"
+#include "UiService.h"
 
 namespace Ui {
 class AdminWindow;
@@ -29,14 +30,13 @@ private:
     Ui::AdminWindow *ui = nullptr;
     Publisher &m_publisher;
     Admin *m_admin = nullptr;
+    UiService m_uiService;
 
-    int m_nextOrderNum = 1;
-    QMap<int, int> m_orderNumMap;
-    QMap<int, Order *> m_numToOrderMap;
-
-    int m_nextPersonNum = 1;
-    QMap<int, int> m_personNumMap;
     QMap<int, QList<bool>> m_stageStates;
+    QMap<int, Order *> m_rowToOrder;
+    QMap<int, Item *> m_rowToCatalogItem;
+    QMap<int, int> m_orderIdToNum;
+    int m_nextOrderNum = 1;
 
     void prepareProfileCells();
     void applyRolePermissions();
@@ -48,14 +48,15 @@ private:
     void refreshUsers();
     void refreshProfile();
 
-    void loadStages();
-    void saveStages(int orderId);
+    void onOrderSelectionChanged();
+    void loadStagesForOrder(Order *ord);
+    void saveStagesForSelectedOrder();
+    void refreshAttachmentsForOrder(Order *ord);
     void openSelectedOrderAttachment();
     void completeSelectedOrder();
     void cancelOrderById(int orderId);
 
     void deleteCatalogItem(int itemId);
-    void updateCatalogItemPrice(int itemId, double price);
     void showAddMagazineDialog();
     void showMonthlyReportDialog();
     void toggleUserStatus(int personId);
@@ -64,19 +65,12 @@ private:
 
     void beginProfileEdit();
     void saveProfileChanges();
+    void showAccountDialog();
     void deleteCurrentAdminAccount();
 
     void showOrderDialog(Order *ord);
     void showItemDialog(Item *itemPtr);
-    void showAccountDialog();
 
-    void registerOrderNum(Order *ord);
-    int registerPersonNum(Person *p);
+    int registerOrderNum(Order *ord);
     Order *selectedOrder() const;
-
-    static bool confirmAction(QWidget *parent, const QString &title, const QString &text);
-    static QString formatDate(const Date &d);
-    static QString formatItemInfo(const Item *itemPtr);
-    static QString statusLabel(OrderStatus st);
-    static QString itemTypeLabel(const Item *itemPtr);
 };

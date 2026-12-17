@@ -1,0 +1,62 @@
+[
+    {
+        "attachments": [
+            {
+                "fileName": "Курсовая.docx",
+                "filePath": "D:/Course_proj_qt/PublishingSystem/build/Desktop_Qt_6_12_1_MinGW_64_bit-Debug/attachments/2d28800c-dfe7-4636-9b96-53d607d3ed00_Курсовая.docx",
+                "sizeBytes": 938509
+            }
+        ],
+        "deadline": "2026-12-24",
+        "id": 30001,
+        "itemColorPrint": false,
+        "itemExtraInt": 1,
+        "itemGenre": "Общее",
+        "itemId": 20011,
+        "itemNote": "[Инд. заказ] Курсовая работа ПнаЯВУ | Тема: Общее | Формат: A4 | Стр.: 1 | Печать: Ч/Б, Односторонняя | Цена: 8.40 BYN | Комментарий: [Инд. заказ] Курсовая работа ПнаЯВУ | Тема: Общее | Формат: A4 | Стр.: 1 | Печать: Ч/Б, Односторонняя | Цена: 8.40 BYN | Комментарий: Формат: A4, Переплет: мягкий переплет",
+        "itemPageFormat": "A4",
+        "itemPages": 1,
+        "itemPrice": 8.4,
+        "itemTitle": "Курсовая работа ПнаЯВУ",
+        "itemTwoSided": false,
+        "itemType": "Custom",
+        "itemYear": 2026,
+        "orderDate": "2026-12-17",
+        "payerId": 10002,
+        "payerLogin": "user",
+        "payment": 8.4,
+        "receiverId": 10001,
+        "receiverLogin": "adm",
+        "status": "Cancelled"
+    },
+    {
+        "attachments": [
+            {
+                "fileName": "1 ОБЗОР ЛИТЕРАТУРЫ.docx",
+                "filePath": "D:/Course_proj_qt/PublishingSystem/build/Desktop_Qt_6_12_1_MinGW_64_bit-Debug/attachments/958f1716-49ad-49b6-a5ff-2812b0b552a0_1 ОБЗОР ЛИТЕРАТУРЫ.docx",
+                "sizeBytes": 797227
+            }
+        ],
+        "deadline": "2026-12-24",
+        "id": 30002,
+        "itemColorPrint": false,
+        "itemExtraInt": 1,
+        "itemGenre": "Общее",
+        "itemId": 20012,
+        "itemNote": "[Инд. заказ] Курсовая_имправленная | Тема: Общее | Формат: A4 | Стр.: 32 | Печать: Ч/Б, Односторонняя | Цена: 20.80 BYN | Комментарий: [Инд. заказ] Курсовая_имправленная | Тема: Общее | Формат: A4 | Стр.: 32 | Печать: Ч/Б, Односторонняя | Цена: 20.80 BYN | Комментарий: Формат: A4, Переплет: мягкий переплет",
+        "itemPageFormat": "A4",
+        "itemPages": 32,
+        "itemPrice": 20.8,
+        "itemTitle": "Курсовая_имправленная",
+        "itemTwoSided": false,
+        "itemType": "Custom",
+        "itemYear": 2026,
+        "orderDate": "2026-12-17",
+        "payerId": 10002,
+        "payerLogin": "user",
+        "payment": 20.8,
+        "receiverId": 10001,
+        "receiverLogin": "adm",
+        "status": "Paid"
+    }
+]

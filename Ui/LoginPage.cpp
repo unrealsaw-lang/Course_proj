@@ -150,9 +150,9 @@ void login::openRoleWindow(Person *matched) {
         return;
     }
 
-    hide();
-    QTimer::singleShot(0, this, [this]() { deleteLater(); });
+    close();
 }
+
 
 void login::registerAccount(
     Publisher::AccountRole role,
@@ -166,25 +166,27 @@ void login::registerAccount(
     ) {
     try {
         const std::string cleanLogin = userLogin.trimmed().toStdString();
+        const std::string cleanPassword = password.toStdString();
         const std::string cleanDisplayName = displayName.trimmed().toStdString();
         const std::string cleanFirstName = firstName.trimmed().toStdString();
         const std::string cleanLastName = lastName.trimmed().toStdString();
         const std::string cleanAddress = userAddress.trimmed().toStdString();
 
-        Person *created = m_publisher.registerUserAccount(
-            role,
-            cleanLogin,
-            password.toStdString(),
-            cleanDisplayName,
-            cleanFirstName,
-            cleanLastName,
-            cleanAddress
-            );
+        RegisterUserRequest req;
+        req.role = role;
+        req.login = cleanLogin;
+        req.password = cleanPassword;
+        req.name = cleanDisplayName;
+        req.firstName = cleanFirstName;
+        req.lastName = cleanLastName;
+        req.address = cleanAddress;
+
+        Person *created = m_publisher.registerUserAccount(req);
 
         StoredUser user;
         user.role = role;
         user.login = cleanLogin;
-        user.password = password.toStdString();
+        user.password = cleanPassword;
         user.displayName = cleanDisplayName;
         user.firstName = cleanFirstName;
         user.lastName = cleanLastName;

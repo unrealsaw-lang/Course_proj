@@ -4,6 +4,7 @@
 #include <fstream>
 #include <map>
 #include <vector>
+#include <format>
 
 #include <QDateTime>
 #include <QDir>
@@ -78,6 +79,10 @@ QString resolveReportOutputPath(const QString &requestedPath) {
 
 } // namespace
 
+void FileManager::logInfo(const std::string &category, const std::string &message) {
+    appendLogLine("INFO", category, message);
+}
+
 std::string FileManager::s_logFilePath =
     (QDir(QString::fromLatin1(FilePath)).filePath(QStringLiteral("journal.log"))).toStdString();
 
@@ -121,14 +126,9 @@ void FileManager::logLifecycle(const std::string &eventText) {
     appendLogLine("SYSTEM", "LIFECYCLE", eventText);
 }
 
-void FileManager::logInfo(const std::string &category, const std::string &message) {
-    appendLogLine("INFO", category, message);
-}
-
 void FileManager::logException(const std::string &context, const std::string &errorMessage) {
     appendLogLine("EXCEPTION", context, errorMessage);
 }
-
 int FileManager::generateMonthlySalesPdfReport(const Publisher &publisher,
                                                int year,
                                                int month,

@@ -11,6 +11,7 @@
 #include "Order.h"
 #include "Person.h"
 #include "Publisher.h"
+#include "UiService.h"
 
 namespace Ui {
 class MainWindow;
@@ -31,15 +32,15 @@ private:
     Ui::MainWindow *ui = nullptr;
     Publisher &m_publisher;
     Person *m_currentUser = nullptr;
+    UiService m_uiService;
 
     QList<QPushButton *> m_navTabs;
     QList<Attachment> m_pendingAttachments;
     QDate m_selectedDeadline = QDate::currentDate().addDays(7);
-
-    int m_nextOrderNumber = 1;
+    QMap<int, Item *> m_rowToItem;
     QMap<int, int> m_orderIdToNumber;
     QMap<int, Order *> m_numberToOrder;
-    QMap<int, Item *> m_rowToItem;
+    int m_nextOrderNumber = 1;
 
     void prepareProfileCells();
     void bindSignals();
@@ -64,11 +65,6 @@ private:
     void refreshOrders();
 
     void registerOrderNumber(Order *orderPtr);
-    int selectedOrderNumber() const;
-
-    static bool confirmAction(QWidget *parent, const QString &title, const QString &text);
-    static QString formatItemInfo(const Item *itemPtr);
-    static QString formatDate(const Date &d);
-    static QString statusLabel(OrderStatus st);
-    static QString itemTypeLabel(const Item *itemPtr);
+    Order *findOrderById(int orderId) const;
+    Order *selectedOrder() const;
 };

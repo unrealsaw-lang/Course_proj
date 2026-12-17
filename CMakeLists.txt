@@ -6,8 +6,9 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Sql PrintSupport)
 find_package(Qt6 COMPONENTS GuiPrivate QUIET)
@@ -100,65 +101,77 @@ endif()
 if(TARGET OpenMP::OpenMP_CXX AND TARGET Tesseract::libtesseract)
     target_link_libraries(Tesseract::libtesseract INTERFACE OpenMP::OpenMP_CXX)
 endif()
+
 set(PROJECT_SOURCES
-        Main/main.cpp
-        Collection/Collection.h
-        Catalog/Article.cpp
-        Catalog/Article.h
-        Catalog/Book.cpp
-        Catalog/Book.h
-        Catalog/CustomItem.cpp
-        Catalog/CustomItem.h
-        Catalog/Item.cpp
-        Catalog/Item.h
-        Catalog/Magazine.cpp
-        Catalog/Magazine.h
-        Exceptions/AuthException.h
-        Exceptions/InvalidDataException.h
-        Exceptions/NotFoundException.h
-        Exceptions/OrderException.h
-        Exceptions/PublishingSystemException.h
-        Finance/Attachment.cpp
-        Finance/Attachment.h
-        Finance/Client.cpp
-        Finance/Client.h
-        Finance/Order.cpp
-        Finance/Order.h
-        Initializer/Initializer.cpp
-        Initializer/Initializer.h
-        Initializer/EbookImporter.cpp
-        Initializer/EbookImporter.h
-        People/Person.cpp
-        People/Person.h
-        Publishing/FileManager.cpp
-        Publishing/FileManager.h
-        Publishing/Publisher.cpp
-        Publishing/Publisher.h
-        Security/AuthorizationInfo.cpp
-        Security/AuthorizationInfo.h
-        Security/IdGenerator.cpp
-        Security/IdGenerator.h
-        Security/UserStorage.h
-        Security/UserStorage.cpp
-        Security/WorkStorage.h
-        Security/WorkStorage.cpp
-        Staff/Admin.cpp
-        Staff/Admin.h
-        Staff/Author.cpp
-        Staff/Author.h
-        Ui/UserPage.cpp
-        Ui/UserPage.h
-        Ui/UserPage.ui
-        Ui/LoginPage.cpp
-        Ui/LoginPage.h
-        Ui/LoginPage.ui
-        Ui/AdminPage.cpp
-        Ui/AdminPage.h
-        Ui/AdminPage.ui
-        Ui/AuthorPage.cpp
-        Ui/AuthorPage.h
-        Ui/AuthorPage.ui
+    Main/main.cpp
+    Collection/Collection.h
+    Catalog/Article.cpp
+    Catalog/Article.h
+    Catalog/Book.cpp
+    Catalog/Book.h
+    Catalog/CatalogService.cpp
+    Catalog/CatalogService.h
+    Catalog/CustomItem.cpp
+    Catalog/CustomItem.h
+    Catalog/Item.cpp
+    Catalog/Item.h
+    Catalog/Magazine.cpp
+    Catalog/Magazine.h
+    Exceptions/AuthException.h
+    Exceptions/InvalidDataException.h
+    Exceptions/NotFoundException.h
+    Exceptions/OrderException.h
+    Exceptions/PublishingSystemException.h
+    Finance/Attachment.cpp
+    Finance/Attachment.h
+    Finance/AttachmentService.cpp
+    Finance/AttachmentService.h
+    Finance/Client.cpp
+    Finance/Client.h
+    Finance/Order.cpp
+    Finance/Order.h
+    Finance/OrderService.cpp
+    Finance/OrderService.h
+    Initializer/Initializer.cpp
+    Initializer/Initializer.h
+    Initializer/EbookImporter.cpp
+    Initializer/EbookImporter.h
+    People/Person.cpp
+    People/Person.h
+    Publishing/FileManager.cpp
+    Publishing/FileManager.h
+    Publishing/Publisher.cpp
+    Publishing/Publisher.h
+    Security/AuthorizationInfo.cpp
+    Security/AuthorizationInfo.h
+    Security/AuthService.cpp
+    Security/AuthService.h
+    Security/IdGenerator.cpp
+    Security/IdGenerator.h
+    Security/UserStorage.cpp
+    Security/UserStorage.h
+    Security/WorkStorage.cpp
+    Security/WorkStorage.h
+    Staff/Admin.cpp
+    Staff/Admin.h
+    Staff/Author.cpp
+    Staff/Author.h
+    Ui/UserPage.cpp
+    Ui/UserPage.h
+    Ui/UserPage.ui
+    Ui/LoginPage.cpp
+    Ui/LoginPage.h
+    Ui/LoginPage.ui
+    Ui/AdminPage.cpp
+    Ui/AdminPage.h
+    Ui/AdminPage.ui
+    Ui/AuthorPage.cpp
+    Ui/AuthorPage.h
+    Ui/AuthorPage.ui
+    Ui/UiService.cpp
+    Ui/UiService.h
 )
+
 if(TARGET QuaZip::QuaZip)
     add_compile_definitions(HAVE_QUAZIP)
 endif()
@@ -172,10 +185,15 @@ endif()
 if(TARGET Tesseract::libtesseract)
     add_compile_definitions(HAVE_TESSERACT)
 endif()
+
 qt_add_executable(PublishingSystem
     MANUAL_FINALIZATION
     ${PROJECT_SOURCES}
+    Security/OrderStorage.h Security/OrderStorage.cpp
 )
+
+target_compile_features(PublishingSystem PRIVATE cxx_std_23)
+
 if(WIN32 AND TARGET QuaZip::QuaZip)
     add_custom_command(TARGET PublishingSystem POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -184,6 +202,7 @@ if(WIN32 AND TARGET QuaZip::QuaZip)
         COMMENT "Copying QuaZip runtime DLL next to PublishingSystem.exe"
     )
 endif()
+
 target_include_directories(PublishingSystem PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/Main
@@ -224,6 +243,9 @@ elseif(TARGET PkgConfig::POPPLER_CPP)
 endif()
 
 set_target_properties(PublishingSystem PROPERTIES
+    CXX_STANDARD 23
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
     MACOSX_BUNDLE TRUE
@@ -236,5 +258,3 @@ install(TARGETS PublishingSystem
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
-
-qt_finalize_executable(PublishingSystem)
