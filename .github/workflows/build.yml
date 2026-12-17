@@ -21,7 +21,6 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.0'
-          modules: 'printsupport'
 
       - name: Install Qt system dependencies
         run: |
