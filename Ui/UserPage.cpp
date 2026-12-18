@@ -10,6 +10,7 @@
 #include <QCalendarWidget>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDate>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
@@ -26,7 +27,6 @@
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
 
-#include "UserStorage.h"
 #include "Admin.h"
 #include "AttachmentService.h"
 #include "AuthorizationInfo.h"
@@ -35,6 +35,7 @@
 #include "Collection.h"
 #include "OrderService.h"
 #include "PublishingSystemException.h"
+#include "UserStorage.h"
 
 namespace {
 
@@ -95,6 +96,155 @@ CustomOrderSpec::Kind mapOrderKind(const QString &kindText) {
 
 QString formatMoney(double value) {
     return QString::number(value, 'f', kMoneyDecimals);
+}
+
+QString defaultTitleForKind(const QString &kind) {
+    static const std::map<QString, QString> kTitles{
+        {QStringLiteral("Книга"), QStringLiteral("Заказная книга")},
+        {QStringLiteral("Статья"), QStringLiteral("Заказная статья")},
+        {QStringLiteral("Журнал"), QStringLiteral("Корпоративный журнал")},
+        {QStringLiteral("Индивидуальный"), QStringLiteral("Индивидуальный заказ")}
+    };
+    const auto it = kTitles.find(kind);
+    return (it != kTitles.end()) ? it->second : QStringLiteral("Индивидуальный заказ");
+}
+
+struct OrderDialogWidgets {
+    QComboBox *typeCombo = nullptr;
+    QLineEdit *titleEdit = nullptr;
+    QPushButton *deadlineBtn = nullptr;
+    QLineEdit *fieldEdit = nullptr;
+    QLabel *countLabel = nullptr;
+    QSpinBox *countSpin = nullptr;
+    QLabel *yearLabel = nullptr;
+    QSpinBox *yearSpin = nullptr;
+    QComboBox *paperCombo = nullptr;
+    QComboBox *bindingCombo = nullptr;
+    QCheckBox *glossyCheck = nullptr;
+    QCheckBox *doubleSidedCheck = nullptr;
+    QCheckBox *colorPrintCheck = nullptr;
+    QLineEdit *noteEdit = nullptr;
+    QListWidget *attList = nullptr;
+};
+
+void updateOrderFieldsByType(const OrderDialogWidgets &w, const QString &typeName) {
+    const bool isArticle = (typeName == QStringLiteral("Статья"));
+    const bool isCustom = (typeName == QStringLiteral("Индивидуальный"));
+    const bool hasFieldAndYear = (typeName == QStringLiteral("Книга")
+                                  || typeName == QStringLiteral("Статья")
+                                  || typeName == QStringLiteral("Журнал"));
+
+    w.fieldEdit->setEnabled(hasFieldAndYear);
+    w.yearSpin->setEnabled(hasFieldAndYear);
+    w.yearLabel->setEnabled(hasFieldAndYear);
+    w.countLabel->setText(isArticle ? QStringLiteral("Томов:") : QStringLiteral("Страниц:"));
+    w.countSpin->setEnabled(!isArticle);
+    w.paperCombo->setEnabled(true);
+    w.bindingCombo->setEnabled(typeName == QStringLiteral("Книга") || isCustom);
+    w.glossyCheck->setEnabled(typeName == QStringLiteral("Книга")
+                              || typeName == QStringLiteral("Журнал")
+                              || isCustom);
+}
+
+void refreshPendingList(QListWidget *attList, const QList<Attachment> &pending) {
+    attList->clear();
+    if (pending.isEmpty()) {
+        attList->addItem(QStringLiteral("Прикреплённые файлы отобразятся здесь"));
+        return;
+    }
+    for (const Attachment &att : pending) {
+        attList->addItem(QStringLiteral("%1 (%2)").arg(
+            att.originalName, AttachmentManager::formatSize(att.sizeBytes)));
+    }
+}
+
+void pickDeadline(QDialog &dlg, UiService &uiService, QDate &selectedDeadline, QPushButton *deadlineBtn) {
+    QDialog calDlg(&dlg);
+    calDlg.setWindowTitle(QStringLiteral("Выбор срока"));
+    auto *lay = new QVBoxLayout(&calDlg);
+    auto *cal = new QCalendarWidget(&calDlg);
+    const QDate today = QDate::currentDate();
+    cal->setMinimumDate(today);
+    cal->setSelectedDate((selectedDeadline.isValid() && selectedDeadline >= today)
+                             ? selectedDeadline
+                             : today.addDays(kDefaultDeadlineDays));
+    auto *btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &calDlg);
+    lay->addWidget(cal);
+    lay->addWidget(btns);
+    QObject::connect(btns, &QDialogButtonBox::accepted, &calDlg, &QDialog::accept);
+    QObject::connect(btns, &QDialogButtonBox::rejected, &calDlg, &QDialog::reject);
+
+    if (calDlg.exec() != QDialog::Accepted) {
+        return;
+    }
+    if (cal->selectedDate() < today) {
+        uiService.showError(&dlg, QStringLiteral("Срок"),
+                            QStringLiteral("Нельзя выбрать дату раньше сегодняшнего дня"));
+        return;
+    }
+    selectedDeadline = cal->selectedDate();
+    deadlineBtn->setText(QStringLiteral("Срок: %1").arg(selectedDeadline.toString(QStringLiteral("dd.MM.yyyy"))));
+}
+
+void addPendingFiles(QDialog &dlg, UiService &uiService, QList<Attachment> &pending, QListWidget *attList) {
+    const QStringList paths = QFileDialog::getOpenFileNames(
+        &dlg, QStringLiteral("Выберите файлы (до 10 МБ каждый, макс. 5 файлов)"));
+    for (const QString &path : paths) {
+        try {
+            AttachmentManager::validateFile(path, pending.size());
+            pending.append(AttachmentManager::copyToStorage(path));
+        } catch (const PublishingSystemException &ex) {
+            uiService.showError(&dlg, QStringLiteral("Вложение"), QString::fromStdString(ex.what()));
+        }
+    }
+    refreshPendingList(attList, pending);
+}
+
+void removePendingFile(QList<Attachment> &pending, QListWidget *attList) {
+    const int row = attList->currentRow();
+    if (row >= 0 && row < pending.size()) {
+        QFile::remove(pending[row].storedPath);
+        pending.removeAt(row);
+        refreshPendingList(attList, pending);
+    }
+}
+
+CustomOrderSpec buildOrderSpec(const OrderDialogWidgets &w, QString &outKind, QString &outTitle) {
+    outKind = w.typeCombo->currentText();
+    const QString trimmedTitle = w.titleEdit->text().trimmed();
+    outTitle = trimmedTitle.isEmpty() ? defaultTitleForKind(outKind) : trimmedTitle.left(kMaxTitleLength);
+
+    CustomOrderSpec spec;
+    spec.kind = mapOrderKind(outKind);
+    spec.title = outTitle.toStdString();
+    spec.field = w.fieldEdit->text().trimmed().toStdString();
+    spec.comment = w.noteEdit->text().trimmed().toStdString();
+    spec.count = w.countSpin->value();
+    spec.year = w.yearSpin->value();
+    spec.quantity = kDefaultQuantity;
+    spec.pageFormat = static_cast<PageFormat>(w.paperCombo->currentData().toInt());
+    spec.hardBinding = (w.bindingCombo->currentText() == QStringLiteral("Твёрдый переплёт"));
+    spec.glossyCover = w.glossyCheck->isChecked();
+    spec.colorPrint = w.colorPrintCheck->isChecked();
+    spec.twoSided = w.doubleSidedCheck->isChecked();
+    return spec;
+}
+
+QString formatOrderParams(const OrderDialogWidgets &w, const CustomOrderSpec &spec) {
+    QStringList paramsList{QStringLiteral("Формат: %1").arg(w.paperCombo->currentText())};
+    if (spec.kind == CustomOrderSpec::Kind::Book || spec.kind == CustomOrderSpec::Kind::Custom) {
+        paramsList << QStringLiteral("Переплёт: %1").arg(w.bindingCombo->currentText());
+    }
+    if (spec.glossyCover) {
+        paramsList << QStringLiteral("Глянцевая обложка");
+    }
+    if (spec.twoSided) {
+        paramsList << QStringLiteral("Двусторонняя печать");
+    }
+    if (spec.colorPrint) {
+        paramsList << QStringLiteral("Цветная печать");
+    }
+    return paramsList.join(QStringLiteral(", "));
 }
 
 } // namespace
@@ -163,7 +313,6 @@ void MainWindow::prepareProfileCells() {
             labelFlags &= ~Qt::ItemIsEditable;
             labelItem->setFlags(labelFlags);
         }
-
         if (ui->profileTable->item(row, kProfileValueColumn) == nullptr) {
             ui->profileTable->setItem(row, kProfileValueColumn, new QTableWidgetItem());
         }
@@ -192,7 +341,6 @@ void MainWindow::bindSignals() {
             switchTab(std::to_underlying(ClientTabIndex::Order), ui->orderPage);
         });
     }
-
     if (ui->catalogTabButton != nullptr) {
         connect(ui->catalogTabButton, &QPushButton::clicked, this, [this]() {
             const QString filter = (ui->catalogSearchEdit != nullptr) ? ui->catalogSearchEdit->text() : QString();
@@ -200,52 +348,34 @@ void MainWindow::bindSignals() {
             switchTab(std::to_underlying(ClientTabIndex::Catalog), ui->catalogPage);
         });
     }
-
     if (ui->balanceTabButton != nullptr) {
         connect(ui->balanceTabButton, &QPushButton::clicked, this, [this]() {
             refreshBalance();
             switchTab(std::to_underlying(ClientTabIndex::Balance), ui->balancePage);
         });
     }
-
     if (ui->profileTabButton != nullptr) {
         connect(ui->profileTabButton, &QPushButton::clicked, this, [this]() {
             refreshProfile();
             switchTab(std::to_underlying(ClientTabIndex::Profile), ui->profilePage);
         });
     }
-
     if (ui->logoutButton != nullptr) {
         connect(ui->logoutButton, &QPushButton::clicked, this, [this]() {
             m_uiService.switchToLoginWindow(this);
         });
     }
-
     if (ui->addOrderButton != nullptr) {
-        connect(ui->addOrderButton, &QPushButton::clicked, this, [this]() { showOrderDialog(); });
+        connect(ui->addOrderButton, &QPushButton::clicked, this, &MainWindow::showOrderDialog);
     }
-
     if (ui->ordersTable != nullptr) {
         connect(ui->ordersTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
-            if (QTableWidgetItem *numItem = ui->ordersTable->item(row, kOrderNumberCol)) {
-                Order *ord = numItem->data(Qt::UserRole).value<Order *>();
-                if (ord == nullptr) {
-                    ord = m_numberToOrder.value(numItem->text().toInt(), nullptr);
-                }
-                if (ord == nullptr) {
-                    ord = findOrderById(numItem->text().toInt());
-                }
-                showOrderDialogInfo(ord);
-            }
+            showOrderDialogInfo(orderFromRow(row));
         });
     }
-
     if (ui->cancelOrderButton != nullptr) {
         connect(ui->cancelOrderButton, &QPushButton::clicked, this, [this]() {
-            Order *selected = selectedOrder();
-            Order *ord = (selected != nullptr)
-                             ? m_numberToOrder.value(m_orderIdToNumber.value(selected->getId(), -1), selected)
-                             : nullptr;
+            Order *ord = selectedOrder();
             if (ord == nullptr) {
                 m_uiService.showInfo(this, QStringLiteral("Заказы"), QStringLiteral("Выберите заказ в таблице"));
                 return;
@@ -253,7 +383,6 @@ void MainWindow::bindSignals() {
             cancelOrderById(ord->getId());
         });
     }
-
     if (ui->catalogTable != nullptr) {
         connect(ui->catalogTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
             Item *itemPtr = m_rowToItem.value(row, nullptr);
@@ -264,27 +393,23 @@ void MainWindow::bindSignals() {
             showItemDialog(itemPtr, (spin != nullptr) ? spin->value() : kDefaultQuantity);
         });
     }
-
     if (ui->catalogSearchEdit != nullptr) {
-        connect(ui->catalogSearchEdit, &QLineEdit::textChanged, this, [this](const QString &text) {
-            refreshCatalog(text);
-        });
+        connect(ui->catalogSearchEdit, &QLineEdit::textChanged, this, &MainWindow::refreshCatalog);
     }
-
     if (ui->depositBalanceButton != nullptr) {
-        connect(ui->depositBalanceButton, &QPushButton::clicked, this, [this]() { depositToBalance(); });
+        connect(ui->depositBalanceButton, &QPushButton::clicked, this, &MainWindow::depositToBalance);
     }
     if (ui->withdrawBalanceButton != nullptr) {
-        connect(ui->withdrawBalanceButton, &QPushButton::clicked, this, [this]() { withdrawBalance(); });
+        connect(ui->withdrawBalanceButton, &QPushButton::clicked, this, &MainWindow::withdrawBalance);
     }
     if (ui->editProfileButton != nullptr) {
-        connect(ui->editProfileButton, &QPushButton::clicked, this, [this]() { beginProfileEdit(); });
+        connect(ui->editProfileButton, &QPushButton::clicked, this, &MainWindow::beginProfileEdit);
     }
     if (ui->saveProfileButton != nullptr) {
-        connect(ui->saveProfileButton, &QPushButton::clicked, this, [this]() { saveProfileChanges(); });
+        connect(ui->saveProfileButton, &QPushButton::clicked, this, &MainWindow::saveProfileChanges);
     }
     if (ui->accountManageButton != nullptr) {
-        connect(ui->accountManageButton, &QPushButton::clicked, this, [this]() { showAccountDialog(); });
+        connect(ui->accountManageButton, &QPushButton::clicked, this, &MainWindow::showAccountDialog);
     }
 }
 
@@ -390,19 +515,17 @@ void MainWindow::saveProfileChanges() {
                 m_currentUser->getAuth()->setPassword(newPass.toStdString());
             }
             m_publisher.syncAuthIndex(m_currentUser);
-            UserStorage().syncFromPublisher(m_publisher);
         }
         const QString newName = readProfileValue(ProfileRow::Name);
         if (!newName.isEmpty()) {
             m_currentUser->setName(newName.toStdString());
         }
         m_currentUser->setFirstName(readProfileValue(ProfileRow::FirstName).toStdString());
-        UserStorage().syncFromPublisher(m_publisher);
         m_currentUser->setLastName(readProfileValue(ProfileRow::LastName).toStdString());
-        UserStorage().syncFromPublisher(m_publisher);
         if (auto *client = dynamic_cast<Client *>(m_currentUser)) {
             client->setAddress(readProfileValue(ProfileRow::Address).toStdString());
         }
+        UserStorage().syncFromPublisher(m_publisher);
     } catch (const PublishingSystemException &ex) {
         m_uiService.showError(this, QStringLiteral("Ошибка сохранения"), QString::fromStdString(ex.what()));
         return;
@@ -441,6 +564,9 @@ void MainWindow::showOrderDialog() {
     dlg.setMinimumWidth(680);
     dlg.resize(780, 440);
 
+    QDate selectedDeadline = QDate::currentDate().addDays(kDefaultDeadlineDays);
+    QList<Attachment> pendingAttachments;
+
     auto *mainLay = new QVBoxLayout(&dlg);
     auto *grid = new QGridLayout();
     grid->setHorizontalSpacing(8);
@@ -448,71 +574,65 @@ void MainWindow::showOrderDialog() {
     grid->setColumnStretch(1, 1);
     grid->setColumnStretch(3, 1);
 
-    auto *typeCombo = new QComboBox(&dlg);
-    typeCombo->addItems({
+    OrderDialogWidgets w;
+    w.typeCombo = new QComboBox(&dlg);
+    w.typeCombo->addItems({
         QStringLiteral("Книга"), QStringLiteral("Статья"),
         QStringLiteral("Журнал"), QStringLiteral("Индивидуальный")
     });
-
-    auto *titleEdit = new QLineEdit(&dlg);
-    titleEdit->setPlaceholderText(QStringLiteral("Название издания"));
-
-    auto *deadlineBtn = new QPushButton(
-        QStringLiteral("Срок: %1").arg(m_selectedDeadline.toString(QStringLiteral("dd.MM.yyyy"))), &dlg);
-
-    auto *fieldEdit = new QLineEdit(&dlg);
-    fieldEdit->setPlaceholderText(QStringLiteral("Область или тематика"));
-
-    auto *countLabel = new QLabel(QStringLiteral("Страниц:"), &dlg);
-    auto *countSpin = new QSpinBox(&dlg);
-    countSpin->setRange(kMinQuantity, kMaxPageCount);
-    countSpin->setValue(kDefaultQuantity);
-
-    auto *yearLabel = new QLabel(QStringLiteral("Год издания:"), &dlg);
-    auto *yearSpin = new QSpinBox(&dlg);
-    yearSpin->setRange(kMinYear, kMaxYear);
-    yearSpin->setValue(QDate::currentDate().year());
-
-    auto *paperCombo = new QComboBox(&dlg);
-    paperCombo->addItem(QStringLiteral("A4"), std::to_underlying(PageFormat::A4));
-    paperCombo->addItem(QStringLiteral("A5"), std::to_underlying(PageFormat::A5));
-    paperCombo->addItem(QStringLiteral("A3"), std::to_underlying(PageFormat::A3));
-
-    auto *bindingCombo = new QComboBox(&dlg);
-    bindingCombo->addItems({QStringLiteral("Мягкий переплёт"), QStringLiteral("Твёрдый переплёт")});
+    w.titleEdit = new QLineEdit(&dlg);
+    w.titleEdit->setPlaceholderText(QStringLiteral("Название издания"));
+    w.deadlineBtn = new QPushButton(
+        QStringLiteral("Срок: %1").arg(selectedDeadline.toString(QStringLiteral("dd.MM.yyyy"))), &dlg);
+    w.fieldEdit = new QLineEdit(&dlg);
+    w.fieldEdit->setPlaceholderText(QStringLiteral("Область или тематика"));
+    w.countLabel = new QLabel(QStringLiteral("Страниц:"), &dlg);
+    w.countSpin = new QSpinBox(&dlg);
+    w.countSpin->setRange(kMinQuantity, kMaxPageCount);
+    w.countSpin->setValue(kDefaultQuantity);
+    w.yearLabel = new QLabel(QStringLiteral("Год издания:"), &dlg);
+    w.yearSpin = new QSpinBox(&dlg);
+    w.yearSpin->setRange(kMinYear, kMaxYear);
+    w.yearSpin->setValue(QDate::currentDate().year());
+    w.paperCombo = new QComboBox(&dlg);
+    w.paperCombo->addItem(QStringLiteral("A4"), std::to_underlying(PageFormat::A4));
+    w.paperCombo->addItem(QStringLiteral("A5"), std::to_underlying(PageFormat::A5));
+    w.paperCombo->addItem(QStringLiteral("A3"), std::to_underlying(PageFormat::A3));
+    w.bindingCombo = new QComboBox(&dlg);
+    w.bindingCombo->addItems({QStringLiteral("Мягкий переплёт"), QStringLiteral("Твёрдый переплёт")});
 
     grid->addWidget(new QLabel(QStringLiteral("Тип:"), &dlg), 0, 0);
-    grid->addWidget(typeCombo, 0, 1);
+    grid->addWidget(w.typeCombo, 0, 1);
     grid->addWidget(new QLabel(QStringLiteral("Название:"), &dlg), 0, 2);
-    grid->addWidget(titleEdit, 0, 3);
-    grid->addWidget(deadlineBtn, 0, 4, 1, 2);
+    grid->addWidget(w.titleEdit, 0, 3);
+    grid->addWidget(w.deadlineBtn, 0, 4, 1, 2);
 
     grid->addWidget(new QLabel(QStringLiteral("Область:"), &dlg), 1, 0);
-    grid->addWidget(fieldEdit, 1, 1);
-    grid->addWidget(countLabel, 1, 2);
-    grid->addWidget(countSpin, 1, 3);
-    grid->addWidget(yearLabel, 1, 4);
-    grid->addWidget(yearSpin, 1, 5);
+    grid->addWidget(w.fieldEdit, 1, 1);
+    grid->addWidget(w.countLabel, 1, 2);
+    grid->addWidget(w.countSpin, 1, 3);
+    grid->addWidget(w.yearLabel, 1, 4);
+    grid->addWidget(w.yearSpin, 1, 5);
 
     grid->addWidget(new QLabel(QStringLiteral("Формат бумаги:"), &dlg), 2, 0);
-    grid->addWidget(paperCombo, 2, 1);
+    grid->addWidget(w.paperCombo, 2, 1);
     grid->addWidget(new QLabel(QStringLiteral("Переплёт:"), &dlg), 2, 2);
-    grid->addWidget(bindingCombo, 2, 3, 1, 3);
+    grid->addWidget(w.bindingCombo, 2, 3, 1, 3);
 
     auto *checksRow = new QHBoxLayout();
-    auto *glossyCheck = new QCheckBox(QStringLiteral("Глянцевая обложка"), &dlg);
-    auto *doubleSidedCheck = new QCheckBox(QStringLiteral("Двусторонняя печать"), &dlg);
-    auto *colorPrintCheck = new QCheckBox(QStringLiteral("Цветная печать"), &dlg);
-    checksRow->addWidget(glossyCheck);
-    checksRow->addWidget(doubleSidedCheck);
-    checksRow->addWidget(colorPrintCheck);
+    w.glossyCheck = new QCheckBox(QStringLiteral("Глянцевая обложка"), &dlg);
+    w.doubleSidedCheck = new QCheckBox(QStringLiteral("Двусторонняя печать"), &dlg);
+    w.colorPrintCheck = new QCheckBox(QStringLiteral("Цветная печать"), &dlg);
+    checksRow->addWidget(w.glossyCheck);
+    checksRow->addWidget(w.doubleSidedCheck);
+    checksRow->addWidget(w.colorPrintCheck);
     checksRow->addStretch();
     grid->addLayout(checksRow, 3, 0, 1, 6);
 
-    auto *noteEdit = new QLineEdit(&dlg);
-    noteEdit->setPlaceholderText(QStringLiteral("Примечание..."));
+    w.noteEdit = new QLineEdit(&dlg);
+    w.noteEdit->setPlaceholderText(QStringLiteral("Примечание..."));
     grid->addWidget(new QLabel(QStringLiteral("Примечание:"), &dlg), 4, 0);
-    grid->addWidget(noteEdit, 4, 1, 1, 5);
+    grid->addWidget(w.noteEdit, 4, 1, 1, 5);
 
     auto *filesBtnsRow = new QHBoxLayout();
     auto *addFileBtn = new QPushButton(QStringLiteral("Прикрепить файл (до 10 МБ)"), &dlg);
@@ -522,93 +642,25 @@ void MainWindow::showOrderDialog() {
     filesBtnsRow->addStretch();
     grid->addLayout(filesBtnsRow, 5, 0, 1, 6);
 
-    auto *attList = new QListWidget(&dlg);
-    attList->setMaximumHeight(90);
-    grid->addWidget(attList, 6, 0, 1, 6);
+    w.attList = new QListWidget(&dlg);
+    w.attList->setMaximumHeight(90);
+    grid->addWidget(w.attList, 6, 0, 1, 6);
     mainLay->addLayout(grid);
 
-    const auto refreshAttachments = [&]() {
-        attList->clear();
-        if (m_pendingAttachments.isEmpty()) {
-            attList->addItem(QStringLiteral("Прикреплённые файлы отобразятся здесь"));
-            return;
-        }
-        for (const Attachment &att : m_pendingAttachments) {
-            attList->addItem(QStringLiteral("%1 (%2)").arg(
-                att.originalName, AttachmentManager::formatSize(att.sizeBytes)));
-        }
-    };
-    refreshAttachments();
+    refreshPendingList(w.attList, pendingAttachments);
+    updateOrderFieldsByType(w, w.typeCombo->currentText());
 
-    const auto updateFieldsByType = [&](const QString &typeName) {
-        const bool isArticle = (typeName == QStringLiteral("Статья"));
-        const bool isCustom = (typeName == QStringLiteral("Индивидуальный"));
-        const bool hasFieldAndYear = (typeName == QStringLiteral("Книга")
-                                      || typeName == QStringLiteral("Статья")
-                                      || typeName == QStringLiteral("Журнал"));
-
-        fieldEdit->setEnabled(hasFieldAndYear);
-        yearSpin->setEnabled(hasFieldAndYear);
-        yearLabel->setEnabled(hasFieldAndYear);
-        countLabel->setText(isArticle ? QStringLiteral("Томов:") : QStringLiteral("Страниц:"));
-        countSpin->setEnabled(!isArticle);
-        paperCombo->setEnabled(true);
-        bindingCombo->setEnabled(typeName == QStringLiteral("Книга") || isCustom);
-        glossyCheck->setEnabled(typeName == QStringLiteral("Книга")
-                                || typeName == QStringLiteral("Журнал")
-                                || isCustom);
-    };
-    updateFieldsByType(typeCombo->currentText());
-    connect(typeCombo, &QComboBox::currentTextChanged, &dlg, updateFieldsByType);
-
-    connect(deadlineBtn, &QPushButton::clicked, &dlg, [&]() {
-        QDialog calDlg(&dlg);
-        calDlg.setWindowTitle(QStringLiteral("Выбор срока"));
-        auto *lay = new QVBoxLayout(&calDlg);
-        auto *cal = new QCalendarWidget(&calDlg);
-        const QDate today = QDate::currentDate();
-        cal->setMinimumDate(today);
-        cal->setSelectedDate((m_selectedDeadline.isValid() && m_selectedDeadline >= today)
-                                 ? m_selectedDeadline
-                                 : today.addDays(kDefaultDeadlineDays));
-        auto *btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &calDlg);
-        lay->addWidget(cal);
-        lay->addWidget(btns);
-        connect(btns, &QDialogButtonBox::accepted, &calDlg, &QDialog::accept);
-        connect(btns, &QDialogButtonBox::rejected, &calDlg, &QDialog::reject);
-
-        if (calDlg.exec() == QDialog::Accepted) {
-            if (cal->selectedDate() < today) {
-                m_uiService.showError(&dlg, QStringLiteral("Срок"),
-                                      QStringLiteral("Нельзя выбрать дату раньше сегодняшнего дня"));
-                return;
-            }
-            m_selectedDeadline = cal->selectedDate();
-            deadlineBtn->setText(QStringLiteral("Срок: %1").arg(m_selectedDeadline.toString(QStringLiteral("dd.MM.yyyy"))));
-        }
+    connect(w.typeCombo, &QComboBox::currentTextChanged, &dlg, [&w](const QString &typeName) {
+        updateOrderFieldsByType(w, typeName);
     });
-
-    connect(addFileBtn, &QPushButton::clicked, &dlg, [&]() {
-        const QStringList paths = QFileDialog::getOpenFileNames(
-            &dlg, QStringLiteral("Выберите файлы (до 10 МБ каждый, макс. 5 файлов)"));
-        for (const QString &path : paths) {
-            try {
-                AttachmentManager::validateFile(path, m_pendingAttachments.size());
-                m_pendingAttachments.append(AttachmentManager::copyToStorage(path));
-            } catch (const PublishingSystemException &ex) {
-                m_uiService.showError(&dlg, QStringLiteral("Вложение"), QString::fromStdString(ex.what()));
-            }
-        }
-        refreshAttachments();
+    connect(w.deadlineBtn, &QPushButton::clicked, &dlg, [this, &dlg, &selectedDeadline, &w]() {
+        pickDeadline(dlg, m_uiService, selectedDeadline, w.deadlineBtn);
     });
-
-    connect(remFileBtn, &QPushButton::clicked, &dlg, [&]() {
-        const int row = attList->currentRow();
-        if (row >= 0 && row < m_pendingAttachments.size()) {
-            QFile::remove(m_pendingAttachments[row].storedPath);
-            m_pendingAttachments.removeAt(row);
-            refreshAttachments();
-        }
+    connect(addFileBtn, &QPushButton::clicked, &dlg, [this, &dlg, &pendingAttachments, &w]() {
+        addPendingFiles(dlg, m_uiService, pendingAttachments, w.attList);
+    });
+    connect(remFileBtn, &QPushButton::clicked, &dlg, [&pendingAttachments, &w]() {
+        removePendingFile(pendingAttachments, w.attList);
     });
 
     auto *bottomRow = new QHBoxLayout();
@@ -620,40 +672,17 @@ void MainWindow::showOrderDialog() {
     mainLay->addLayout(bottomRow);
 
     connect(btnClose, &QPushButton::clicked, &dlg, &QDialog::reject);
-    connect(btnPlace, &QPushButton::clicked, &dlg, [&]() {
+    connect(btnPlace, &QPushButton::clicked, &dlg, [this, &dlg, client, &w, &selectedDeadline, &pendingAttachments]() {
         const QDate today = QDate::currentDate();
-        if (!m_selectedDeadline.isValid() || m_selectedDeadline < today) {
+        if (!selectedDeadline.isValid() || selectedDeadline < today) {
             m_uiService.showError(&dlg, QStringLiteral("Срок"),
                                   QStringLiteral("Нельзя установить срок раньше текущей даты"));
             return;
         }
 
-        const QString kind = typeCombo->currentText();
-        const std::map<QString, QString> defaultTitles{
-            {QStringLiteral("Книга"), QStringLiteral("Заказная книга")},
-            {QStringLiteral("Статья"), QStringLiteral("Заказная статья")},
-            {QStringLiteral("Журнал"), QStringLiteral("Корпоративный журнал")},
-            {QStringLiteral("Индивидуальный"), QStringLiteral("Индивидуальный заказ")}
-        };
-
-        const QString trimmedTitle = titleEdit->text().trimmed();
-        const QString title = trimmedTitle.isEmpty() ? defaultTitles.at(kind) : trimmedTitle.left(kMaxTitleLength);
-        const auto itemKind = mapOrderKind(kind);
-
-        CustomOrderSpec spec;
-        spec.kind = itemKind;
-        spec.title = title.toStdString();
-        spec.field = fieldEdit->text().trimmed().toStdString();
-        spec.comment = noteEdit->text().trimmed().toStdString();
-        spec.count = countSpin->value();
-        spec.year = yearSpin->value();
-        spec.quantity = kDefaultQuantity;
-        spec.pageFormat = static_cast<PageFormat>(paperCombo->currentData().toInt());
-        spec.hardBinding = (bindingCombo->currentText() == QStringLiteral("Твёрдый переплёт"));
-        spec.glossyCover = glossyCheck->isChecked();
-        spec.colorPrint = colorPrintCheck->isChecked();
-        spec.twoSided = doubleSidedCheck->isChecked();
-
+        QString kind;
+        QString title;
+        const CustomOrderSpec spec = buildOrderSpec(w, kind, title);
         const double priceDouble = std::round(m_publisher.calculateCustomOrderPrice(spec) * 100.0) / 100.0;
         const double currentBalance = client->getBalance();
 
@@ -664,27 +693,13 @@ void MainWindow::showOrderDialog() {
             return;
         }
 
-        QStringList paramsList{QStringLiteral("Формат: %1").arg(paperCombo->currentText())};
-        if (itemKind == CustomOrderSpec::Kind::Book || itemKind == CustomOrderSpec::Kind::Custom) {
-            paramsList << QStringLiteral("Переплёт: %1").arg(bindingCombo->currentText());
-        }
-        if (spec.glossyCover) {
-            paramsList << QStringLiteral("Глянцевая обложка");
-        }
-        if (spec.twoSided) {
-            paramsList << QStringLiteral("Двусторонняя печать");
-        }
-        if (spec.colorPrint) {
-            paramsList << QStringLiteral("Цветная печать");
-        }
-
         const QString confirmMsg = QStringLiteral(
                                        "Подтвердите оформление заказа:\n\n"
                                        "Тип: %1\nНазвание: %2\nСрок: %3\n"
                                        "Параметры: %4\nФайлов: %5\nСтоимость: %6 BYN")
-                                       .arg(kind, title, m_selectedDeadline.toString(QStringLiteral("dd.MM.yyyy")),
-                                            paramsList.join(QStringLiteral(", ")))
-                                       .arg(m_pendingAttachments.size())
+                                       .arg(kind, title, selectedDeadline.toString(QStringLiteral("dd.MM.yyyy")),
+                                            formatOrderParams(w, spec))
+                                       .arg(pendingAttachments.size())
                                        .arg(formatMoney(priceDouble));
 
         if (!m_uiService.confirmAction(&dlg, QStringLiteral("Подтверждение заказа"), confirmMsg)) {
@@ -695,10 +710,10 @@ void MainWindow::showOrderDialog() {
         req.client = client;
         req.spec = spec;
         req.schedule = OrderSchedule{
-                                     Date{m_selectedDeadline.year(), m_selectedDeadline.month(), m_selectedDeadline.day()},
+                                     Date{selectedDeadline.year(), selectedDeadline.month(), selectedDeadline.day()},
                                      Date{today.year(), today.month(), today.day()}};
-        req.files.reserve(static_cast<std::size_t>(m_pendingAttachments.size()));
-        for (const Attachment &att : m_pendingAttachments) {
+        req.files.reserve(static_cast<std::size_t>(pendingAttachments.size()));
+        for (const Attachment &att : pendingAttachments) {
             req.files.push_back(OrderAttachmentInput{
                                                      att.originalName.toStdString(), att.storedPath.toStdString(), att.sizeBytes});
         }
@@ -706,12 +721,9 @@ void MainWindow::showOrderDialog() {
         try {
             Order *ord = m_publisher.createCustomClientOrder(req);
             refreshBalance();
-            registerOrderNumber(ord);
-            const int orderNum = m_orderIdToNumber.value(ord->getId());
-            m_pendingAttachments.clear();
             refreshOrders();
             m_uiService.showInfo(&dlg, QStringLiteral("Заказ создан"),
-                                 QStringLiteral("Заказ №%1 оформлен").arg(orderNum));
+                                 QStringLiteral("Заказ №%1 оформлен").arg(ord->getId()));
             dlg.accept();
         } catch (const PublishingSystemException &ex) {
             refreshBalance();
@@ -728,6 +740,9 @@ void MainWindow::refreshBalance() {
     if (ui->balanceValueLabel != nullptr) {
         ui->balanceValueLabel->setText(formatMoney(bal));
     }
+    if (ui->balanceCurrencyLabel != nullptr) {
+        ui->balanceCurrencyLabel->setText(QStringLiteral("BYN"));
+    }
 }
 
 void MainWindow::placeCatalogOrder(Item *itemPtr, int quantity, QWidget *parentWidget) {
@@ -742,9 +757,7 @@ void MainWindow::placeCatalogOrder(Item *itemPtr, int quantity, QWidget *parentW
     }
 
     const QDate today = QDate::currentDate();
-    const QDate deadlineDate = (m_selectedDeadline.isValid() && m_selectedDeadline >= today)
-                                   ? m_selectedDeadline
-                                   : today.addDays(kDefaultDeadlineDays);
+    const QDate deadlineDate = today.addDays(kDefaultDeadlineDays);
     const int qty = std::max(kMinQuantity, quantity);
     const double totalPriceDouble = std::round((itemPtr->calculatePrice() * static_cast<double>(qty)) * 100.0) / 100.0;
     const double currentBalance = client->getBalance();
@@ -778,10 +791,9 @@ void MainWindow::placeCatalogOrder(Item *itemPtr, int quantity, QWidget *parentW
     try {
         Order *ord = m_publisher.createCatalogClientOrder(req);
         refreshBalance();
-        registerOrderNumber(ord);
         refreshOrders();
         m_uiService.showInfo(msgParent, QStringLiteral("Заказ оформлен"),
-                             QStringLiteral("Заказ №%1 оформлен").arg(m_orderIdToNumber.value(ord->getId())));
+                             QStringLiteral("Заказ №%1 оформлен").arg(ord->getId()));
         if (auto *dlg = qobject_cast<QDialog *>(parentWidget)) {
             dlg->accept();
         }
@@ -790,17 +802,21 @@ void MainWindow::placeCatalogOrder(Item *itemPtr, int quantity, QWidget *parentW
     }
 }
 
-void MainWindow::registerOrderNumber(Order *orderPtr) {
-    if (orderPtr != nullptr && !m_orderIdToNumber.contains(orderPtr->getId())) {
-        const int num = m_nextOrderNumber++;
-        m_orderIdToNumber.insert(orderPtr->getId(), num);
-        m_numberToOrder.insert(num, orderPtr);
-    }
+Order *MainWindow::findOrderById(int orderId) const {
+    return m_publisher.findOrder(orderId);
 }
 
-Order *MainWindow::findOrderById(int orderId) const {
-    for (Order *ord : m_publisher.getOrders()) {
-        if (ord != nullptr && ord->getId() == orderId) {
+Order *MainWindow::orderFromRow(int row) const {
+    if (ui->ordersTable == nullptr || row < 0 || row >= ui->ordersTable->rowCount()) {
+        return nullptr;
+    }
+    const QTableWidgetItem *numItem = ui->ordersTable->item(row, kOrderNumberCol);
+    if (numItem == nullptr) {
+        return nullptr;
+    }
+    const QVariant ptrData = numItem->data(Qt::UserRole);
+    if (ptrData.canConvert<Order *>()) {
+        if (auto *ord = ptrData.value<Order *>()) {
             return ord;
         }
     }
@@ -811,24 +827,7 @@ Order *MainWindow::selectedOrder() const {
     if (ui->ordersTable == nullptr) {
         return nullptr;
     }
-    const int row = ui->ordersTable->currentRow();
-    if (row < 0) {
-        return nullptr;
-    }
-    QTableWidgetItem *numItem = ui->ordersTable->item(row, kOrderNumberCol);
-    if (numItem == nullptr) {
-        return nullptr;
-    }
-    const QVariant ptrData = numItem->data(Qt::UserRole);
-    if (ptrData.canConvert<Order *>()) {
-        if (auto *ord = ptrData.value<Order *>()) {
-            return ord;
-        }
-    }
-    if (Order *byNum = m_numberToOrder.value(numItem->text().toInt(), nullptr)) {
-        return byNum;
-    }
-    return findOrderById(numItem->text().toInt());
+    return orderFromRow(ui->ordersTable->currentRow());
 }
 
 void MainWindow::showItemDialog(Item *itemPtr, int initialQuantity) {
@@ -1021,16 +1020,14 @@ void MainWindow::refreshOrders() {
             continue;
         }
 
-        registerOrderNumber(ord);
         const int orderId = ord->getId();
-        const int orderNum = m_orderIdToNumber.value(orderId);
         const Item *it = ord->getItem();
         const QString itemDesc = (it != nullptr)
                                      ? QStringLiteral("%1 (%2)").arg(QString::fromStdString(it->getTitle()),
                                                                      m_uiService.itemTypeLabel(it))
                                      : m_uiService.itemTypeLabel(nullptr);
 
-        auto *numCell = new QTableWidgetItem(QString::number(orderNum));
+        auto *numCell = new QTableWidgetItem(QString::number(row + 1));
         numCell->setData(Qt::UserRole, QVariant::fromValue(ord));
 
         ui->ordersTable->insertRow(row);
@@ -1059,17 +1056,14 @@ void MainWindow::showOrderDialogInfo(Order *orderPtr) {
         return;
     }
 
-    registerOrderNumber(orderPtr);
-    const int orderNum = m_orderIdToNumber.value(orderPtr->getId());
-
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("Заказ №%1").arg(orderNum));
+    dlg.setWindowTitle(QStringLiteral("Заказ №%1").arg(orderPtr->getId()));
     auto *lay = new QVBoxLayout(&dlg);
 
     const QString info = QStringLiteral(
                              "Заказ №%1\nДата оформления: %2\nСрок выполнения: %3\n"
                              "Статус: %4\nТип издания: %5\nСтоимость: %6 BYN")
-                             .arg(orderNum)
+                             .arg(orderPtr->getId())
                              .arg(m_uiService.formatDate(orderPtr->getOrderDate()))
                              .arg(m_uiService.formatDate(orderPtr->getDeadline()))
                              .arg(m_uiService.orderStatusLabel(orderPtr->getStatus()))

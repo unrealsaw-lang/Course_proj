@@ -1,3 +1,4 @@
+
 #pragma once
 
 #include <functional>
@@ -37,16 +38,13 @@ public:
     ~AdminWindow() override;
 
 private:
-    Ui::AdminWindow *ui;
+    Ui::AdminWindow *ui = nullptr;
     Publisher &m_publisher;
-    Admin *m_admin;
+    Admin *m_admin = nullptr;
     UiService m_uiService;
 
     QMap<int, QList<bool>> m_stageStates;
-    QMap<int, Order *> m_rowToOrder;
     QMap<int, Item *> m_rowToCatalogItem;
-    QMap<int, int> m_orderIdToNum;
-    int m_nextOrderNum = 1;
 
     void prepareProfileCells();
     void applyRolePermissions();
@@ -82,6 +80,7 @@ private:
     void showOrderDialog(Order *ord);
     void showItemDialog(Item *itemPtr);
 
-    int registerOrderNum(Order *ord);
-    Order *selectedOrder() const;
+    [[nodiscard]] Order *orderFromRow(int row) const;
+    [[nodiscard]] Order *selectedOrder() const;
+    [[nodiscard]] Item *catalogItemFromRow(int row) const;
 };

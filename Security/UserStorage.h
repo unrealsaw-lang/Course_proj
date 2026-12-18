@@ -17,7 +17,7 @@ struct StoredUser {
     std::string firstName;
     std::string lastName;
     std::string address;
-    double balance = 0.0;
+    double balance;
 };
 
 class UserStorage : public Storage {

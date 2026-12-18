@@ -276,7 +276,7 @@ QPushButton#btnProfile:checked:hover {
           </attribute>
           <column>
            <property name="text">
-            <string>№</string>
+            <string>ID</string>
            </property>
           </column>
           <column>

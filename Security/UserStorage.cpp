@@ -87,6 +87,28 @@ bool writeUsersList(const std::vector<StoredUser> &list, bool logErrors) {
         logErrors);
 }
 
+void appendPeopleGroup(std::vector<StoredUser> &list, const auto &peopleGroup, Publisher::AccountRole role) {
+    for (const auto *personPtr : peopleGroup) {
+        if (personPtr == nullptr || personPtr->getAuth() == nullptr) {
+            continue;
+        }
+        StoredUser u;
+        u.role = role;
+        u.login = personPtr->getAuth()->getLogin();
+        u.password = personPtr->getAuth()->getPassword();
+        u.displayName = personPtr->getName();
+        u.firstName = personPtr->getFirstName();
+        u.lastName = personPtr->getLastName();
+        if (const auto *client = dynamic_cast<const Client *>(personPtr)) {
+            u.address = client->getAddress();
+            u.balance = client->getBalance();
+        } else if (const auto *admin = dynamic_cast<const Admin *>(personPtr)) {
+            u.adminRole = admin->getAdminRole();
+        }
+        list.push_back(std::move(u));
+    }
+}
+
 } // namespace
 
 std::string UserStorage::getUsersFilePath() {
@@ -129,7 +151,7 @@ bool UserStorage::removeUser(std::string_view login) {
     std::vector<StoredUser> list = loadAllUsers();
     const auto oldSize = list.size();
     std::erase_if(list, [login](const StoredUser &u) { return u.login == login; });
-    return (list.size() != oldSize) && writeUsersList(list, false);
+    return (list.size() != oldSize) && writeUsersList(list, true);
 }
 
 void UserStorage::loadUsers(Publisher &publisher) {
@@ -164,30 +186,10 @@ void UserStorage::loadUsers(Publisher &publisher) {
 
 void UserStorage::syncFromPublisher(const Publisher &publisher) {
     std::vector<StoredUser> list;
-    const auto appendPeople = [&list](const auto &peopleGroup, Publisher::AccountRole role) {
-        for (const auto *personPtr : peopleGroup) {
-            if (personPtr == nullptr || personPtr->getAuth() == nullptr) {
-                continue;
-            }
-            StoredUser u;
-            u.role = role;
-            u.login = personPtr->getAuth()->getLogin();
-            u.password = personPtr->getAuth()->getPassword();
-            u.displayName = personPtr->getName();
-            u.firstName = personPtr->getFirstName();
-            u.lastName = personPtr->getLastName();
-            if (const auto *client = dynamic_cast<const Client *>(personPtr)) {
-                u.address = client->getAddress();
-                u.balance = client->getBalance();
-            } else if (const auto *admin = dynamic_cast<const Admin *>(personPtr)) {
-                u.adminRole = admin->getAdminRole();
-            }
-            list.push_back(std::move(u));
-        }
-    };
-
-    appendPeople(publisher.getClients(), Publisher::AccountRole::Client);
-    appendPeople(publisher.getAuthors(), Publisher::AccountRole::Author);
-    appendPeople(publisher.getAdmins(), Publisher::AccountRole::Admin);
-    (void)writeUsersList(list, false);
+    appendPeopleGroup(list, publisher.getClients(), Publisher::AccountRole::Client);
+    appendPeopleGroup(list, publisher.getAuthors(), Publisher::AccountRole::Author);
+    appendPeopleGroup(list, publisher.getAdmins(), Publisher::AccountRole::Admin);
+    if (!writeUsersList(list, true)) {
+        Storage::logStorageError(kTag, "Синхронизация users.json завершилась с ошибкой");
+    }
 }

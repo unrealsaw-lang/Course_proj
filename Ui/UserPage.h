@@ -1,25 +1,22 @@
 #pragma once
 
-#include <QDate>
 #include <QList>
 #include <QMainWindow>
 #include <QMap>
 #include <QString>
 
-#include "Attachment.h"
-#include "Client.h"
-#include "Order.h"
-#include "Person.h"
-#include "Publisher.h"
-#include "UiService.h"
+#include "Ui/UiService.h"
+
+class Client;
+class Item;
+class Order;
+class Person;
+class Publisher;
+class QPushButton;
 
 namespace Ui {
 class MainWindow;
 }
-
-class Item;
-class QPushButton;
-class QWidget;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -29,42 +26,38 @@ public:
     ~MainWindow() override;
 
 private:
-    Ui::MainWindow *ui;
-    Publisher &m_publisher;
-    Person *m_currentUser;
-    UiService m_uiService;
-
-    QList<QPushButton *> m_navTabs;
-    QList<Attachment> m_pendingAttachments;
-    QDate m_selectedDeadline = QDate::currentDate().addDays(7);
-    QMap<int, Item *> m_rowToItem;
-    QMap<int, int> m_orderIdToNumber;
-    QMap<int, Order *> m_numberToOrder;
-    int m_nextOrderNumber = 1;
-
     void prepareProfileCells();
-    void bindSignals();
-    void switchTab(int index, QWidget *page);
     void updateTabStates(int activeIndex);
+    void switchTab(int index, QWidget *page);
+    void bindSignals();
 
-    void showOrderDialog();
-    void placeCatalogOrder(Item *itemPtr, int quantity, QWidget *parentWidget = nullptr);
     void cancelOrderById(int orderId);
-    void showItemDialog(Item *itemPtr, int initialQuantity = 1);
-    void showOrderDialogInfo(Order *orderPtr);
-    void showAccountDialog();
-
-    void refreshBalance();
     void depositToBalance();
     void withdrawBalance();
-    void refreshCatalog(const QString &filter = QString());
-    void refreshProfile();
     void beginProfileEdit();
     void saveProfileChanges();
     void deleteCurrentAccount();
+
+    void showOrderDialog();
+    void placeCatalogOrder(Item *itemPtr, int quantity, QWidget *parentWidget = nullptr);
+    void showItemDialog(Item *itemPtr, int initialQuantity);
+    void showAccountDialog();
+    void showOrderDialogInfo(Order *orderPtr);
+
+    void refreshBalance();
+    void refreshCatalog(const QString &filter = QString());
+    void refreshProfile();
     void refreshOrders();
 
-    void registerOrderNumber(Order *orderPtr);
-    Order *findOrderById(int orderId) const;
-    Order *selectedOrder() const;
+    [[nodiscard]] Order *orderFromRow(int row) const;
+    [[nodiscard]] Order *selectedOrder() const;
+    [[nodiscard]] Order *findOrderById(int orderId) const;
+
+    Ui::MainWindow *ui = nullptr;
+    Publisher &m_publisher;
+    Person *m_currentUser = nullptr;
+    UiService m_uiService;
+
+    QList<QPushButton *> m_navTabs;
+    QMap<int, Item *> m_rowToItem;
 };

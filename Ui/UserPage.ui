@@ -525,7 +525,14 @@ QPushButton#profileTabButton:checked:hover {
              </font>
             </property>
             <property name="text">
-             <string>0</string>
+             <string>0.00</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="balanceCurrencyLabel">
+            <property name="text">
+             <string>BYN</string>
             </property>
            </widget>
           </item>

@@ -90,6 +90,69 @@ QString resolveAdminRoleLabel(const Person *personPtr) {
     return QStringLiteral("Пользователь");
 }
 
+bool isCheckedSafe(const QCheckBox *box) noexcept {
+    return box != nullptr && box->isChecked();
+}
+
+struct MagazineFormWidgets {
+    QLineEdit *titleEdit = nullptr;
+    QLineEdit *fieldEdit = nullptr;
+    QSpinBox *pagesSpin = nullptr;
+    QSpinBox *issueSpin = nullptr;
+    QSpinBox *yearSpin = nullptr;
+    QDoubleSpinBox *priceSpin = nullptr;
+};
+
+void submitMagazineDialog(QDialog &dlg,
+                          Publisher &publisher,
+                          UiService &uiService,
+                          const MagazineFormWidgets &w,
+                          const std::function<void()> &onPublished) {
+    try {
+        MagazineSpec spec;
+        spec.title = w.titleEdit->text().trimmed().toStdString();
+        spec.field = w.fieldEdit->text().trimmed().toStdString();
+        spec.pageCount = w.pagesSpin->value();
+        spec.issue = w.issueSpin->value();
+        spec.year = w.yearSpin->value();
+        spec.customPrice = w.priceSpin->value();
+        publisher.createAndPublishMagazine(spec);
+        WorkStorage storage;
+        storage.syncFromPublisher(publisher);
+        onPublished();
+        dlg.accept();
+    } catch (const PublishingSystemException &ex) {
+        uiService.showError(&dlg, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
+    }
+}
+
+void submitAdminDialog(QDialog &dlg,
+                       Publisher &publisher,
+                       Admin *actor,
+                       UiService &uiService,
+                       QLineEdit *loginEdit,
+                       QLineEdit *passEdit,
+                       QLineEdit *nameEdit,
+                       const std::function<void()> &onCreated) {
+    try {
+        CreateAdminRequest req{
+            actor,
+            loginEdit->text().trimmed().toStdString(),
+            passEdit->text().toStdString(),
+            nameEdit->text().trimmed().toStdString(),
+            "",
+            ""
+        };
+        publisher.createAdminAccount(req);
+        UserStorage storage;
+        storage.syncFromPublisher(publisher);
+        onCreated();
+        dlg.accept();
+    } catch (const PublishingSystemException &ex) {
+        uiService.showError(&dlg, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
+    }
+}
+
 } // namespace
 
 AdminWindow::AdminWindow(Publisher &publisher, Admin *admin, QWidget *parent)
@@ -174,80 +237,72 @@ void AdminWindow::bindSignals() {
         connect(ui->execOrdersTable, &QTableWidget::currentCellChanged, this,
                 [this](int, int, int, int) { onOrderSelectionChanged(); });
         connect(ui->execOrdersTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
-            if (Order *ord = m_rowToOrder.value(row, nullptr)) {
-                showOrderDialog(ord);
-            }
+            showOrderDialog(orderFromRow(row));
         });
     }
 
     if (ui->openExecAttachmentButton != nullptr) {
-        connect(ui->openExecAttachmentButton, &QPushButton::clicked, this, [this]() { openSelectedOrderAttachment(); });
+        connect(ui->openExecAttachmentButton, &QPushButton::clicked, this, &AdminWindow::openSelectedOrderAttachment);
     }
     if (ui->saveStagesButton != nullptr) {
-        connect(ui->saveStagesButton, &QPushButton::clicked, this, [this]() { saveStagesForSelectedOrder(); });
+        connect(ui->saveStagesButton, &QPushButton::clicked, this, &AdminWindow::saveStagesForSelectedOrder);
     }
     if (ui->completeOrderButton != nullptr) {
-        connect(ui->completeOrderButton, &QPushButton::clicked, this, [this]() { completeSelectedOrder(); });
+        connect(ui->completeOrderButton, &QPushButton::clicked, this, &AdminWindow::completeSelectedOrder);
     }
 
     if (ui->btnAddMagazine != nullptr) {
-        connect(ui->btnAddMagazine, &QPushButton::clicked, this, [this]() { showAddMagazineDialog(); });
+        connect(ui->btnAddMagazine, &QPushButton::clicked, this, &AdminWindow::showAddMagazineDialog);
     }
     if (ui->btnMonthlyReport != nullptr) {
-        connect(ui->btnMonthlyReport, &QPushButton::clicked, this, [this]() { showMonthlyReportDialog(); });
+        connect(ui->btnMonthlyReport, &QPushButton::clicked, this, &AdminWindow::showMonthlyReportDialog);
     }
     if (ui->catalogSearch != nullptr) {
-        connect(ui->catalogSearch, &QLineEdit::textChanged, this, [this](const QString &t) { refreshCatalog(t); });
+        connect(ui->catalogSearch, &QLineEdit::textChanged, this, &AdminWindow::refreshCatalog);
     }
     if (ui->catalogTable != nullptr) {
         connect(ui->catalogTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
-            if (Item *it = m_rowToCatalogItem.value(row, nullptr)) {
-                showItemDialog(it);
-            }
+            showItemDialog(catalogItemFromRow(row));
         });
     }
 
     if (ui->btnAddAdmin != nullptr) {
-        connect(ui->btnAddAdmin, &QPushButton::clicked, this, [this]() { showAddAdminDialog(); });
+        connect(ui->btnAddAdmin, &QPushButton::clicked, this, &AdminWindow::showAddAdminDialog);
     }
 
-    if (ui->btnEdit != nullptr) {
-        connect(ui->btnEdit, &QPushButton::clicked, this, [this]() { beginProfileEdit(); });
-    }
-    if (ui->btnSave != nullptr) {
-        connect(ui->btnSave, &QPushButton::clicked, this, [this]() { saveProfileChanges(); });
-    }
-    if (ui->btnDeleteAccount != nullptr) {
-        connect(ui->btnDeleteAccount, &QPushButton::clicked, this, [this]() { showAccountDialog(); });
-    }
+    const auto bindBtn = [this](QPushButton *btn, auto slotFn) {
+        if (btn != nullptr) {
+            connect(btn, &QPushButton::clicked, this, [this, slotFn]() { (this->*slotFn)(); });
+        }
+    };
+    bindBtn(ui->btnEdit, &AdminWindow::beginProfileEdit);
+    bindBtn(ui->btnSave, &AdminWindow::saveProfileChanges);
+    bindBtn(ui->btnDeleteAccount, &AdminWindow::showAccountDialog);
 }
 
-int AdminWindow::registerOrderNum(Order *ord) {
-    if (ord == nullptr) {
-        return 0;
+Order *AdminWindow::orderFromRow(int row) const {
+    if (ui->execOrdersTable == nullptr || row < 0 || row >= ui->execOrdersTable->rowCount()) {
+        return nullptr;
     }
-    if (!m_orderIdToNum.contains(ord->getId())) {
-        m_orderIdToNum.insert(ord->getId(), m_nextOrderNum++);
+    const QTableWidgetItem *numItem = ui->execOrdersTable->item(row, kOrderNumCol);
+    if (numItem == nullptr) {
+        return nullptr;
     }
-    return m_orderIdToNum.value(ord->getId());
+    if (auto *ord = numItem->data(Qt::UserRole).value<Order *>()) {
+        return ord;
+    }
+    return m_publisher.findOrder(numItem->text().toInt());
 }
 
 Order *AdminWindow::selectedOrder() const {
     if (ui->execOrdersTable == nullptr) {
         return nullptr;
     }
-    const int row = ui->execOrdersTable->currentRow();
-    if (row < 0) {
-        return nullptr;
-    }
-    if (Order *ord = m_rowToOrder.value(row, nullptr)) {
-        return ord;
-    }
-    QTableWidgetItem *numItem = ui->execOrdersTable->item(row, kOrderNumCol);
-    if (numItem == nullptr) {
-        return nullptr;
-    }
-    return numItem->data(Qt::UserRole).value<Order *>();
+    return orderFromRow(ui->execOrdersTable->currentRow());
+}
+
+Item *AdminWindow::catalogItemFromRow(int row) const {
+    return m_rowToCatalogItem.value(row, nullptr);
 }
 
 void AdminWindow::onOrderSelectionChanged() {
@@ -257,7 +312,7 @@ void AdminWindow::onOrderSelectionChanged() {
 }
 
 void AdminWindow::loadStagesForOrder(Order *ord) {
-    QList<bool> states{false, false, false};
+    QList<bool> states(kStagesCount, false);
     if (ord != nullptr && m_stageStates.contains(ord->getId())) {
         const QList<bool> saved = m_stageStates.value(ord->getId());
         for (int i = 0; i < kStagesCount && i < saved.size(); ++i) {
@@ -279,9 +334,9 @@ void AdminWindow::saveStagesForSelectedOrder() {
         return;
     }
     const QList<bool> states{
-        ui->execStage1Check != nullptr && ui->execStage1Check->isChecked(),
-        ui->execStage2Check != nullptr && ui->execStage2Check->isChecked(),
-        ui->execStage3Check != nullptr && ui->execStage3Check->isChecked()
+        isCheckedSafe(ui->execStage1Check),
+        isCheckedSafe(ui->execStage2Check),
+        isCheckedSafe(ui->execStage3Check)
     };
     m_stageStates.insert(ord->getId(), states);
     m_uiService.showInfo(this, QStringLiteral("Этапы"), QStringLiteral("Прогресс этапов сохранён"));
@@ -305,19 +360,18 @@ void AdminWindow::refreshOrders() {
         return;
     }
     ui->execOrdersTable->setRowCount(0);
-    m_rowToOrder.clear();
 
     int row = 0;
     for (Order *ord : m_publisher.getOrders()) {
         if (ord == nullptr) {
             continue;
         }
-        const int orderNum = registerOrderNum(ord);
+        const int orderId = ord->getId();
         const QString itemTitle = (ord->getItem() != nullptr)
                                       ? QString::fromStdString(ord->getItem()->getTitle())
                                       : m_uiService.itemTypeLabel(nullptr);
 
-        auto *numCell = new QTableWidgetItem(QString::number(orderNum));
+        auto *numCell = new QTableWidgetItem(QString::number(orderId));
         numCell->setData(Qt::UserRole, QVariant::fromValue(ord));
 
         ui->execOrdersTable->insertRow(row);
@@ -335,11 +389,9 @@ void AdminWindow::refreshOrders() {
         const bool canCancel = (ord->getStatus() != OrderStatus::Done
                                 && ord->getStatus() != OrderStatus::Cancelled);
         btnCancel->setEnabled(canCancel);
-        const int orderId = ord->getId();
         connect(btnCancel, &QPushButton::clicked, this, [this, orderId]() { cancelOrderById(orderId); });
         ui->execOrdersTable->setCellWidget(row, kOrderCancelCol, btnCancel);
 
-        m_rowToOrder.insert(row, ord);
         ++row;
     }
 
@@ -507,48 +559,34 @@ void AdminWindow::showAddMagazineDialog() {
     auto *lay = new QVBoxLayout(&dlg);
     auto *form = new QFormLayout();
 
-    auto *titleEdit = new QLineEdit(&dlg);
-    auto *fieldEdit = new QLineEdit(&dlg);
-    auto *pagesSpin = new QSpinBox(&dlg);
-    pagesSpin->setRange(kMinPages, kMaxPages);
-    pagesSpin->setValue(kDefaultPages);
-    auto *issueSpin = new QSpinBox(&dlg);
-    issueSpin->setRange(kMinIssue, kMaxIssue);
-    issueSpin->setValue(kMinIssue);
-    auto *yearSpin = new QSpinBox(&dlg);
-    yearSpin->setRange(kMinYear, kMaxYear);
-    yearSpin->setValue(kDefaultYear);
-    auto *priceSpin = new QDoubleSpinBox(&dlg);
-    priceSpin->setRange(-1.0, kMaxPrice);
-    priceSpin->setValue(-1.0);
+    MagazineFormWidgets w;
+    w.titleEdit = new QLineEdit(&dlg);
+    w.fieldEdit = new QLineEdit(&dlg);
+    w.pagesSpin = new QSpinBox(&dlg);
+    w.pagesSpin->setRange(kMinPages, kMaxPages);
+    w.pagesSpin->setValue(kDefaultPages);
+    w.issueSpin = new QSpinBox(&dlg);
+    w.issueSpin->setRange(kMinIssue, kMaxIssue);
+    w.issueSpin->setValue(kMinIssue);
+    w.yearSpin = new QSpinBox(&dlg);
+    w.yearSpin->setRange(kMinYear, kMaxYear);
+    w.yearSpin->setValue(kDefaultYear);
+    w.priceSpin = new QDoubleSpinBox(&dlg);
+    w.priceSpin->setRange(-1.0, kMaxPrice);
+    w.priceSpin->setValue(-1.0);
 
-    form->addRow(QStringLiteral("Название*:"), titleEdit);
-    form->addRow(QStringLiteral("Рубрика:"), fieldEdit);
-    form->addRow(QStringLiteral("Страниц:"), pagesSpin);
-    form->addRow(QStringLiteral("Номер выпуска:"), issueSpin);
-    form->addRow(QStringLiteral("Год:"), yearSpin);
-    form->addRow(QStringLiteral("Цена (-1 = авто):"), priceSpin);
+    form->addRow(QStringLiteral("Название*:"), w.titleEdit);
+    form->addRow(QStringLiteral("Рубрика:"), w.fieldEdit);
+    form->addRow(QStringLiteral("Страниц:"), w.pagesSpin);
+    form->addRow(QStringLiteral("Номер выпуска:"), w.issueSpin);
+    form->addRow(QStringLiteral("Год:"), w.yearSpin);
+    form->addRow(QStringLiteral("Цена (-1 = авто):"), w.priceSpin);
     lay->addLayout(form);
 
     auto *btnOk = new QPushButton(QStringLiteral("Опубликовать"), &dlg);
     lay->addWidget(btnOk);
-    connect(btnOk, &QPushButton::clicked, &dlg, [&]() {
-        try {
-            MagazineSpec spec;
-            spec.title = titleEdit->text().trimmed().toStdString();
-            spec.field = fieldEdit->text().trimmed().toStdString();
-            spec.pageCount = pagesSpin->value();
-            spec.issue = issueSpin->value();
-            spec.year = yearSpin->value();
-            spec.customPrice = priceSpin->value();
-            m_publisher.createAndPublishMagazine(spec);
-            WorkStorage storage;
-            storage.syncFromPublisher(m_publisher);
-            refreshCatalog();
-            dlg.accept();
-        } catch (const PublishingSystemException &ex) {
-            m_uiService.showError(&dlg, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
-        }
+    connect(btnOk, &QPushButton::clicked, &dlg, [this, &dlg, w]() {
+        submitMagazineDialog(dlg, m_publisher, m_uiService, w, [this]() { refreshCatalog(); });
     });
     dlg.exec();
 }
@@ -591,17 +629,9 @@ void AdminWindow::showAddAdminDialog() {
 
     auto *btnOk = new QPushButton(QStringLiteral("Создать"), &dlg);
     lay->addWidget(btnOk);
-    connect(btnOk, &QPushButton::clicked, &dlg, [&]() {
-        try {
-            CreateAdminRequest req{m_admin, loginEdit->text().trimmed().toStdString(), passEdit->text().toStdString(), nameEdit->text().trimmed().toStdString(), "", ""};
-            m_publisher.createAdminAccount(req);
-            UserStorage storage;
-            storage.syncFromPublisher(m_publisher);
-            refreshUsers();
-            dlg.accept();
-        } catch (const PublishingSystemException &ex) {
-            m_uiService.showError(&dlg, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
-        }
+    connect(btnOk, &QPushButton::clicked, &dlg, [this, &dlg, loginEdit, passEdit, nameEdit]() {
+        submitAdminDialog(dlg, m_publisher, m_admin, m_uiService, loginEdit, passEdit, nameEdit,
+                          [this]() { refreshUsers(); });
     });
     dlg.exec();
 }
@@ -628,7 +658,7 @@ void AdminWindow::saveProfileChanges() {
     if (m_admin == nullptr || ui->profileTable == nullptr) {
         return;
     }
-    const auto readVal = [this](AdminProfileRow row) -> QString {
+    const auto readVal = [this](AdminProfileRow row) {
         return m_uiService.readProfileValue(ui->profileTable, std::to_underlying(row));
     };
     try {
@@ -683,15 +713,15 @@ void AdminWindow::showOrderDialog(Order *ord) {
     if (ord == nullptr) {
         return;
     }
-    const int orderNum = registerOrderNum(ord);
+    const int orderId = ord->getId();
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("Заказ №%1").arg(orderNum));
+    dlg.setWindowTitle(QStringLiteral("Заказ №%1").arg(orderId));
     auto *lay = new QVBoxLayout(&dlg);
 
     const QString info = QStringLiteral(
                              "Заказ №%1\nДата оформления: %2\nСрок выполнения: %3\n"
                              "Статус: %4\nИздание: %5\nСтоимость: %6 BYN")
-                             .arg(orderNum)
+                             .arg(orderId)
                              .arg(m_uiService.formatDate(ord->getOrderDate()))
                              .arg(m_uiService.formatDate(ord->getDeadline()))
                              .arg(m_uiService.orderStatusLabel(ord->getStatus()))

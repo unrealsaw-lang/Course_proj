@@ -8,11 +8,10 @@ int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
 
     Publisher publisher("Издательский дом", "Минск", "Беларусь");
-    Initializer initializer(publisher);
+     Initializer initializer(publisher);
     initializer.initData();
 
-    login loginWindow(publisher);
+     login loginWindow(publisher);
     loginWindow.show();
-
-    return app.exec();
+     return app.exec();
 }
