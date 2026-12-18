@@ -38,14 +38,14 @@ jobs:
 
       - name: Download SonarQube Build Wrapper & Scanner
         run: |
-          curl -sSLo build-wrapper.zip 'https://sonarcloud.io/static/cpp/build-wrapper-linux-x86.zip'
-          unzip -o build-wrapper.zip -d $HOME/.sonar
+          curl -sSLo "$RUNNER_TEMP/build-wrapper.zip" 'https://sonarcloud.io/static/cpp/build-wrapper-linux-x86.zip'
+          unzip -o "$RUNNER_TEMP/build-wrapper.zip" -d "$HOME/.sonar"
 
-          curl -sSLo sonar-scanner.zip 'https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-6.2.1.4610-linux-x64.zip'
-          unzip -o sonar-scanner.zip -d $HOME/.sonar
+          curl -sSLo "$RUNNER_TEMP/sonar-scanner.zip" 'https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-6.2.1.4610-linux-x64.zip'
+          unzip -o "$RUNNER_TEMP/sonar-scanner.zip" -d "$HOME/.sonar"
 
-          echo "$HOME/.sonar/build-wrapper-linux-x86" >> $GITHUB_PATH
-          echo "$HOME/.sonar/sonar-scanner-6.2.1.4610-linux-x64/bin" >> $GITHUB_PATH
+          echo "$HOME/.sonar/build-wrapper-linux-x86" >> "$GITHUB_PATH"
+          echo "$HOME/.sonar/sonar-scanner-6.2.1.4610-linux-x64/bin" >> "$GITHUB_PATH"
 
       - name: Configure and Build with Build Wrapper
         run: |
@@ -62,57 +62,32 @@ jobs:
             -Dsonar.projectKey=unrealsaw-lang_Course_proj \
             -Dsonar.sources=. \
             -Dsonar.cfamily.build-wrapper-output=bw-output \
+            -Dsonar.exclusions='build/**,bw-output/**,**/*.zip' \
             -Dsonar.coverage.exclusions='**/*' \
             -Dsonar.issue.ignore.multicriteria=m1,m2,m3,m4,m5,m6,m7,m8,m9,m10,m11,m12,m13,m14,m15,m16,m17,m18,m19,m20,m21,m22,m23,m24,m25,m26 \
-            -Dsonar.issue.ignore.multicriteria.m1.ruleKey=cpp:S2259 \
-            -Dsonar.issue.ignore.multicriteria.m1.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m2.ruleKey=cpp:S935 \
-            -Dsonar.issue.ignore.multicriteria.m2.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m3.ruleKey=cpp:S1231 \
-            -Dsonar.issue.ignore.multicriteria.m3.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m4.ruleKey=cpp:S5421 \
-            -Dsonar.issue.ignore.multicriteria.m4.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m5.ruleKey=cpp:S5025 \
-            -Dsonar.issue.ignore.multicriteria.m5.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m6.ruleKey=cpp:S3776 \
-            -Dsonar.issue.ignore.multicriteria.m6.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m7.ruleKey=cpp:S5019 \
-            -Dsonar.issue.ignore.multicriteria.m7.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m8.ruleKey=cpp:S3608 \
-            -Dsonar.issue.ignore.multicriteria.m8.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m9.ruleKey=cpp:S3230 \
-            -Dsonar.issue.ignore.multicriteria.m9.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m10.ruleKey=cpp:S107 \
-            -Dsonar.issue.ignore.multicriteria.m10.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m11.ruleKey=cpp:S1117 \
-            -Dsonar.issue.ignore.multicriteria.m11.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m12.ruleKey=cpp:S7034 \
-            -Dsonar.issue.ignore.multicriteria.m12.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m13.ruleKey=cpp:S5945 \
-            -Dsonar.issue.ignore.multicriteria.m13.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m14.ruleKey=cpp:S2209 \
-            -Dsonar.issue.ignore.multicriteria.m14.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m15.ruleKey=cpp:S5276 \
-            -Dsonar.issue.ignore.multicriteria.m15.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m16.ruleKey=cpp:S6003 \
-            -Dsonar.issue.ignore.multicriteria.m16.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m17.ruleKey=cpp:S6165 \
-            -Dsonar.issue.ignore.multicriteria.m17.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m18.ruleKey=cpp:S6005 \
-            -Dsonar.issue.ignore.multicriteria.m18.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m19.ruleKey=cpp:S1188 \
-            -Dsonar.issue.ignore.multicriteria.m9.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m20.ruleKey=cpp:S7035 \
-            -Dsonar.issue.ignore.multicriteria.m20.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m21.ruleKey=cpp:S6177 \
-            -Dsonar.issue.ignore.multicriteria.m21.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m22.ruleKey=cpp:S5350 \
-            -Dsonar.issue.ignore.multicriteria.m22.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m23.ruleKey=cpp:S6009 \
-            -Dsonar.issue.ignore.multicriteria.m23.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m24.ruleKey=cpp:S995 \
-            -Dsonar.issue.ignore.multicriteria.m24.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m25.ruleKey=cpp:S6004 \
-            -Dsonar.issue.ignore.multicriteria.m25.resourceKey='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m26.ruleKey=cpp:S1905 \
-            -Dsonar.issue.ignore.multicriteria.m26.resourceKey='**/*'
+            -Dsonar.issue.ignore.multicriteria.m1.ruleKey='cpp:S2259' -Dsonar.issue.ignore.multicriteria.m1.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m1.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m2.ruleKey='cpp:S935' -Dsonar.issue.ignore.multicriteria.m2.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m2.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m3.ruleKey='cpp:S1231' -Dsonar.issue.ignore.multicriteria.m3.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m3.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m4.ruleKey='cpp:S5421' -Dsonar.issue.ignore.multicriteria.m4.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m4.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m5.ruleKey='cpp:S5025' -Dsonar.issue.ignore.multicriteria.m5.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m5.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m6.ruleKey='cpp:S3776' -Dsonar.issue.ignore.multicriteria.m6.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m6.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m7.ruleKey='cpp:S5019' -Dsonar.issue.ignore.multicriteria.m7.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m7.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m8.ruleKey='cpp:S3608' -Dsonar.issue.ignore.multicriteria.m8.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m8.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m9.ruleKey='cpp:S3230' -Dsonar.issue.ignore.multicriteria.m9.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m9.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m10.ruleKey='cpp:S107' -Dsonar.issue.ignore.multicriteria.m10.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m10.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m11.ruleKey='cpp:S1117' -Dsonar.issue.ignore.multicriteria.m11.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m11.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m12.ruleKey='cpp:S7034' -Dsonar.issue.ignore.multicriteria.m12.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m12.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m13.ruleKey='cpp:S5945' -Dsonar.issue.ignore.multicriteria.m13.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m13.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m14.ruleKey='cpp:S2209' -Dsonar.issue.ignore.multicriteria.m14.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m14.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m15.ruleKey='cpp:S5276' -Dsonar.issue.ignore.multicriteria.m15.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m15.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m16.ruleKey='cpp:S6003' -Dsonar.issue.ignore.multicriteria.m16.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m16.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m17.ruleKey='cpp:S6165' -Dsonar.issue.ignore.multicriteria.m17.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m17.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m18.ruleKey='cpp:S6005' -Dsonar.issue.ignore.multicriteria.m18.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m18.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m19.ruleKey='cpp:S1188' -Dsonar.issue.ignore.multicriteria.m19.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m19.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m20.ruleKey='cpp:S7035' -Dsonar.issue.ignore.multicriteria.m20.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m20.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m21.ruleKey='cpp:S6177' -Dsonar.issue.ignore.multicriteria.m21.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m21.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m22.ruleKey='cpp:S5350' -Dsonar.issue.ignore.multicriteria.m22.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m22.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m23.ruleKey='cpp:S6009' -Dsonar.issue.ignore.multicriteria.m23.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m23.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m24.ruleKey='cpp:S995' -Dsonar.issue.ignore.multicriteria.m24.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m24.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m25.ruleKey='cpp:S6004' -Dsonar.issue.ignore.multicriteria.m25.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m25.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m26.ruleKey='cpp:S1905' -Dsonar.issue.ignore.multicriteria.m26.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m26.filePattern='**/*'
