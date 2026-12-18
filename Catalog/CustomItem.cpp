@@ -1,4 +1,3 @@
-// CustomItem.cpp
 #include "CustomItem.h"
 #include <iomanip>
 #include <sstream>

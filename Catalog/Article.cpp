@@ -1,4 +1,3 @@
-// Article.cpp
 #include "Article.h"
 #include "InvalidDataException.h"
 #include <iomanip>

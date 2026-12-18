@@ -29,9 +29,9 @@ public:
     ~MainWindow() override;
 
 private:
-    Ui::MainWindow *ui = nullptr;
+    Ui::MainWindow *ui;
     Publisher &m_publisher;
-    Person *m_currentUser = nullptr;
+    Person *m_currentUser;
     UiService m_uiService;
 
     QList<QPushButton *> m_navTabs;

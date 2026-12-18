@@ -12,10 +12,10 @@ class Publisher;
 struct MagazineSpec {
     std::string title;
     std::string field;
-    int pageCount = 1;
+    int pageCount;
     int year = 2026;
-    int issue = 1;
-    double customPrice = -1.0;
+    int issue;
+    double customPrice;
 };
 
 struct CustomOrderSpec {
@@ -32,20 +32,20 @@ struct CustomOrderSpec {
     std::string title;
     std::string field;
     std::string comment;
-    int count = 1;
+    int count;
     int year = 2026;
-    int quantity = 1;
-    PageFormat pageFormat = A4;
-    bool hardBinding = false;
-    bool glossyCover = false;
-    bool colorPrint = false;
-    bool twoSided = false;
-    int deadlineYear = 2026;
-    int deadlineMonth = 12;
-    int deadlineDay = 31;
+    int quantity;
+    PageFormat pageFormat = A5;
+    bool hardBinding;
+    bool glossyCover;
+    bool colorPrint;
+    bool twoSided;
+    int deadlineYear;
+    int deadlineMonth;
+    int deadlineDay;
     int orderYear = 2026;
-    int orderMonth = 12;
-    int orderDay = 17;
+    int orderMonth;
+    int orderDay;
 };
 
 class CatalogService {

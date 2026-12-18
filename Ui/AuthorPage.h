@@ -8,6 +8,7 @@
 #include "Author.h"
 #include "EbookImporter.h"
 #include "Publisher.h"
+#include "UiService.h"
 
 namespace Ui {
 class AuthorWindow;
@@ -24,10 +25,11 @@ public:
     ~AuthorWindow() override;
 
 private:
-    Ui::AuthorWindow *ui = nullptr;
+    Ui::AuthorWindow *ui;
     Publisher &m_publisher;
-    Author *m_author = nullptr;
+    Author *m_author;
     EbookImporter m_importer;
+    UiService m_uiService;
     QList<Attachment> m_pendingAttachments;
 
     void prepareProfileCells();

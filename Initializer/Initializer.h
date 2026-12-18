@@ -8,10 +8,10 @@ struct ManuscriptDraft {
     std::string title;
     std::string authorName;
     std::string annotation;
-    int estimatedPages = 16;
-    int readingMinutes = 1;
-    double authorSheets = 0.0;
-    double recommendedPrice = 0.0;
+    int estimatedPages;
+    int readingMinutes;
+    double authorSheets;
+    double recommendedPrice;
 };
 
 class Initializer {

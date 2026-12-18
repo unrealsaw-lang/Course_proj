@@ -37,9 +37,9 @@ public:
     ~AdminWindow() override;
 
 private:
-    Ui::AdminWindow *ui = nullptr;
+    Ui::AdminWindow *ui;
     Publisher &m_publisher;
-    Admin *m_admin = nullptr;
+    Admin *m_admin;
     UiService m_uiService;
 
     QMap<int, QList<bool>> m_stageStates;

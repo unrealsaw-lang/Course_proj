@@ -5,14 +5,9 @@
 #include <memory>
 #include <ranges>
 #include <string_view>
+#include <utility>
 
-#include <QDir>
-#include <QFile>
-#include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
-#include <QJsonParseError>
-#include <QSaveFile>
 
 #include "Article.h"
 #include "AttachmentService.h"
@@ -30,41 +25,7 @@ constexpr int kMinBookPages = 49;
 constexpr int kDefaultArticlePages = 1;
 constexpr int kDefaultMagazineIssue = 1;
 constexpr int kDefaultWorkYear = 2026;
-
-void logStorageError(std::string_view tag, std::string_view message) {
-    FileManager::logInfo(std::string(tag), std::format("[ERROR] {}", message));
-}
-
-QJsonArray attachmentsToJson(const std::vector<AttachedFile> &files) {
-    QJsonArray arr;
-    for (const AttachedFile &f : files) {
-        QJsonObject obj;
-        obj[QStringLiteral("fileName")] = QString::fromStdString(f.fileName);
-        obj[QStringLiteral("filePath")] = QString::fromStdString(f.filePath);
-        obj[QStringLiteral("sizeBytes")] = static_cast<qint64>(f.sizeBytes);
-        arr.append(obj);
-    }
-    return arr;
-}
-
-std::vector<AttachedFile> attachmentsFromJson(const QJsonObject &obj) {
-    std::vector<AttachedFile> result;
-    const QJsonArray arr = obj.value(QStringLiteral("attachments")).toArray();
-    result.reserve(static_cast<std::size_t>(arr.size()));
-    for (const QJsonValue &val : arr) {
-        if (!val.isObject()) {
-            continue;
-        }
-        const QJsonObject fObj = val.toObject();
-        const std::string fileName = fObj.value(QStringLiteral("fileName")).toString().toStdString();
-        const std::string filePath = fObj.value(QStringLiteral("filePath")).toString().toStdString();
-        const long long sizeBytes = static_cast<long long>(fObj.value(QStringLiteral("sizeBytes")).toDouble(0.0));
-        if (!fileName.empty() && !filePath.empty() && sizeBytes > 0) {
-            result.push_back(AttachedFile{fileName, filePath, sizeBytes});
-        }
-    }
-    return result;
-}
+constexpr std::string_view kTag = "WORK_STORAGE";
 
 QJsonObject workToJson(const StoredWork &work) {
     QJsonObject obj;
@@ -78,7 +39,7 @@ QJsonObject workToJson(const StoredWork &work) {
     obj[QStringLiteral("price")] = work.price;
     obj[QStringLiteral("pageFormat")] = QString::fromStdString(Item::pageFormatToString(work.pageFormat));
     obj[QStringLiteral("authorLogin")] = QString::fromStdString(work.authorLogin);
-    obj[QStringLiteral("attachments")] = attachmentsToJson(work.attachments);
+    obj[QStringLiteral("attachments")] = Storage::attachmentsToJson(work.attachments);
     return obj;
 }
 
@@ -94,31 +55,19 @@ StoredWork workFromJson(const QJsonObject &obj) {
     w.price = obj.value(QStringLiteral("price")).toDouble(-1.0);
     w.pageFormat = Item::pageFormatFromString(obj.value(QStringLiteral("pageFormat")).toString().toStdString());
     w.authorLogin = obj.value(QStringLiteral("authorLogin")).toString().trimmed().toStdString();
-    w.attachments = attachmentsFromJson(obj);
+    w.attachments = Storage::attachmentsFromJson(obj);
     return w;
 }
 
 bool writeWorksList(const std::vector<StoredWork> &list, bool logErrors) {
-    QJsonArray arr;
-    for (const StoredWork &item : list) {
-        arr.append(workToJson(item));
-    }
-
-    QSaveFile saveFile(QString::fromStdString(WorkStorage::getWorksFilePath()));
-    if (!saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        if (logErrors) {
-            logStorageError("WORK_STORAGE", "Не удалось открыть works.json для записи");
-        }
-        return false;
-    }
-    saveFile.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
-    if (!saveFile.commit()) {
-        if (logErrors) {
-            logStorageError("WORK_STORAGE", "Не удалось сохранить works.json");
-        }
-        return false;
-    }
-    return true;
+    return Storage::writeJsonArray(
+        WorkStorage::getWorksFilePath(),
+        list,
+        workToJson,
+        kTag,
+        "Не удалось открыть works.json для записи",
+        "Не удалось сохранить works.json",
+        logErrors);
 }
 
 Author *resolveAuthor(Publisher &publisher, std::string_view authorLogin) {
@@ -139,31 +88,13 @@ std::unique_ptr<Item> buildStoredItem(const StoredWork &work, Author *author, Pu
     const int extra = std::max(kDefaultMagazineIssue, work.extraInt);
 
     if (work.type == "Article") {
-        return std::make_unique<Article>(
-            work.title, genre, std::max(kDefaultArticlePages, pages), year, author, extra, work.pageFormat);
+        return std::make_unique<Article>(work.title, genre, pages, year, author, extra, work.pageFormat);
     }
     if (work.type == "Magazine") {
-        return std::make_unique<Magazine>(
-            work.title, genre, pages, year, std::max(kDefaultMagazineIssue, extra), &publisher, work.pageFormat);
+        return std::make_unique<Magazine>(work.title, genre, pages, year, extra, &publisher, work.pageFormat);
     }
     return std::make_unique<Book>(
         work.title, genre, std::max(kMinBookPages, pages), year, author, &publisher, work.pageFormat);
-}
-
-bool isDuplicateWork(const Publisher &publisher, const StoredWork &work, std::string_view resolvedTitle) {
-    const auto &catalog = publisher.getCatalog();
-    return std::ranges::any_of(catalog, [&work, resolvedTitle](const Item *existing) {
-        return existing != nullptr
-               && existing->getTitle() == resolvedTitle
-               && existing->getYear() == work.year;
-    });
-}
-
-std::string loginOfAuthor(const Author *authorPtr) {
-    if (authorPtr != nullptr && authorPtr->getAuth() != nullptr) {
-        return authorPtr->getAuth()->getLogin();
-    }
-    return {};
 }
 
 StoredWork makeStoredWork(const Item &item) {
@@ -180,11 +111,11 @@ StoredWork makeStoredWork(const Item &item) {
     if (const auto *book = dynamic_cast<const Book *>(&item)) {
         w.type = "Book";
         w.extraInt = kDefaultMagazineIssue;
-        w.authorLogin = loginOfAuthor(book->getAuthor());
+        w.authorLogin = Storage::loginOfPerson(book->getAuthor());
     } else if (const auto *art = dynamic_cast<const Article *>(&item)) {
         w.type = "Article";
         w.extraInt = art->getVolumes();
-        w.authorLogin = loginOfAuthor(art->getAuthor());
+        w.authorLogin = Storage::loginOfPerson(art->getAuthor());
     } else if (const auto *mag = dynamic_cast<const Magazine *>(&item)) {
         w.type = "Magazine";
         w.extraInt = mag->getIssue();
@@ -197,53 +128,17 @@ StoredWork makeStoredWork(const Item &item) {
 } // namespace
 
 std::string WorkStorage::getWorksFilePath() {
-    const QString dirPath = FileManager::getDataDirPath();
-    QDir dir(dirPath);
-    if (!dir.exists()) {
-        (void)dir.mkpath(QStringLiteral("."));
-    }
-    return dir.filePath(QStringLiteral("works.json")).toStdString();
+    return Storage::resolveDataFilePath("works.json");
 }
 
 std::vector<StoredWork> WorkStorage::loadAllWorks() {
-    std::vector<StoredWork> result;
-    const QString path = QString::fromStdString(getWorksFilePath());
-    QFile file(path);
-    if (!file.exists()) {
-        return result;
-    }
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        logStorageError("WORK_STORAGE", std::format("Не удалось открыть файл произведений: {}", path.toStdString()));
-        return result;
-    }
-
-    const QByteArray raw = file.readAll();
-    file.close();
-    if (raw.trimmed().isEmpty()) {
-        return result;
-    }
-
-    QJsonParseError parseError{};
-    const QJsonDocument doc = QJsonDocument::fromJson(raw, &parseError);
-    if (parseError.error != QJsonParseError::NoError || !doc.isArray()) {
-        logStorageError(
-            "WORK_STORAGE",
-            std::format("Ошибка парсинга works.json: {}", parseError.errorString().toStdString()));
-        return result;
-    }
-
-    const QJsonArray arr = doc.array();
-    result.reserve(static_cast<std::size_t>(arr.size()));
-    for (const QJsonValue &val : arr) {
-        if (!val.isObject()) {
-            continue;
-        }
-        StoredWork w = workFromJson(val.toObject());
-        if (!w.title.empty()) {
-            result.push_back(std::move(w));
-        }
-    }
-    return result;
+    return Storage::loadJsonArray<StoredWork>(
+        getWorksFilePath(),
+        kTag,
+        "Не удалось открыть файл произведений:",
+        "Ошибка парсинга works.json:",
+        workFromJson,
+        [](const StoredWork &w) { return !w.title.empty(); });
 }
 
 bool WorkStorage::saveWork(const StoredWork &work) {
@@ -252,39 +147,39 @@ bool WorkStorage::saveWork(const StoredWork &work) {
     }
 
     std::vector<StoredWork> list = loadAllWorks();
-    const auto it = std::ranges::find_if(list, [&work](const StoredWork &existing) {
-        if (work.id > 0 && existing.id == work.id) {
-            return true;
-        }
-        return existing.title == work.title && existing.authorLogin == work.authorLogin;
-    });
+    int maxId = 0;
+    for (const StoredWork &item : list) {
+        maxId = std::max(maxId, item.id);
+    }
 
-    if (it != list.end()) {
-        StoredWork merged = work;
-        if (merged.id <= 0) {
-            merged.id = it->id;
-        }
-        if (merged.attachments.empty() && !it->attachments.empty()) {
-            merged.attachments = it->attachments;
-        }
-        *it = std::move(merged);
-    } else {
-        StoredWork copy = work;
-        if (copy.id <= 0) {
-            int maxId = 0;
-            for (const StoredWork &item : list) {
-                maxId = std::max(maxId, item.id);
+    Storage::upsertByKey(
+        list,
+        work,
+        [&work](const StoredWork &existing) {
+            if (work.id > 0 && existing.id == work.id) {
+                return true;
             }
-            copy.id = maxId + 1;
-        }
-        list.push_back(std::move(copy));
+            return existing.title == work.title && existing.authorLogin == work.authorLogin;
+        },
+        [](const StoredWork &existing, const StoredWork &incoming) {
+            StoredWork merged = incoming;
+            if (merged.id <= 0) {
+                merged.id = existing.id;
+            }
+            if (merged.attachments.empty() && !existing.attachments.empty()) {
+                merged.attachments = existing.attachments;
+            }
+            return merged;
+        });
+
+    if (list.back().id <= 0) {
+        list.back().id = maxId + 1;
     }
 
     if (!writeWorksList(list, true)) {
         return false;
     }
-
-    FileManager::logInfo("WORK_STORAGE", std::format("Сохранено произведение: {}", work.title));
+    FileManager::logInfo(std::string(kTag), std::format("Сохранено произведение: {}", work.title));
     return true;
 }
 
@@ -292,23 +187,18 @@ bool WorkStorage::removeWork(int workId, const std::string &title) {
     std::vector<StoredWork> list = loadAllWorks();
     const auto oldSize = list.size();
     std::erase_if(list, [workId, &title](const StoredWork &w) {
-        if (workId > 0 && w.id == workId) {
-            return true;
-        }
-        return !title.empty() && w.title == title;
+        return (workId > 0 && w.id == workId) || (!title.empty() && w.title == title);
     });
-
-    if (list.size() == oldSize) {
-        return false;
-    }
-
-    return writeWorksList(list, false);
+    return (list.size() != oldSize) && writeWorksList(list, false);
 }
 
 void WorkStorage::loadWorks(Publisher &publisher) {
-    const std::vector<StoredWork> works = loadAllWorks();
-    for (const StoredWork &w : works) {
-        if (w.title.empty() || isDuplicateWork(publisher, w, w.title)) {
+    const auto &catalog = publisher.getCatalog();
+    for (const StoredWork &w : loadAllWorks()) {
+        const bool exists = std::ranges::any_of(catalog, [&w](const Item *existing) {
+            return existing != nullptr && existing->getTitle() == w.title && existing->getYear() == w.year;
+        });
+        if (exists) {
             continue;
         }
 
@@ -333,9 +223,7 @@ void WorkStorage::loadWorks(Publisher &publisher) {
                 publisher.attachItemFile(AttachmentRequest{rawItem->getId(), f.fileName, f.filePath, f.sizeBytes});
             }
         } catch (const InvalidDataException &ex) {
-            logStorageError(
-                "WORK_STORAGE",
-                std::format("Пропущено произведение «{}»: {}", w.title, ex.what()));
+            Storage::logStorageError(kTag, std::format("Пропущено произведение «{}»: {}", w.title, ex.what()));
         }
     }
 }
@@ -344,13 +232,10 @@ void WorkStorage::syncFromPublisher(const Publisher &publisher) {
     std::vector<StoredWork> list;
     const auto &catalog = publisher.getCatalog();
     list.reserve(catalog.size());
-
     for (const Item *itemPtr : catalog) {
-        if (itemPtr == nullptr) {
-            continue;
+        if (itemPtr != nullptr) {
+            list.push_back(makeStoredWork(*itemPtr));
         }
-        list.push_back(makeStoredWork(*itemPtr));
     }
-
     (void)writeWorksList(list, false);
 }

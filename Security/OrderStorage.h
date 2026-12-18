@@ -6,40 +6,41 @@
 #include "Attachment.h"
 #include "Item.h"
 #include "Order.h"
+#include "Storage.h"
 
 class Client;
 class Publisher;
 
 struct StoredOrder {
-    int id = 0;
+    int id;
     std::string orderDate;
     std::string deadline;
     std::string status = "Created";
-    double payment = 0.0;
+    double payment;
 
-    int payerId = 0;
+    int payerId;
     std::string payerLogin;
 
-    int receiverId = 0;
+    int receiverId;
     std::string receiverLogin;
 
-    int itemId = 0;
+    int itemId;
     std::string itemTitle;
-    std::string itemType = "Book";
-    std::string itemGenre = "Общее";
-    int itemPages = 1;
+    std::string itemType;
+    std::string itemGenre;
+    int itemPages;
     int itemYear = 2026;
-    int itemExtraInt = 1;
-    double itemPrice = -1.0;
-    PageFormat itemPageFormat = PageFormat::A4;
-    bool itemColorPrint = false;
-    bool itemTwoSided = false;
+    int itemExtraInt;
+    double itemPrice;
+    PageFormat itemPageFormat = PageFormat::A5;
+    bool itemColorPrint;
+    bool itemTwoSided;
     std::string itemNote;
 
     std::vector<AttachedFile> attachments;
 };
 
-class OrderStorage {
+class OrderStorage : public Storage {
 public:
     OrderStorage() = default;
 

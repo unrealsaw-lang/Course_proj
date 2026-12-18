@@ -6,6 +6,7 @@
 
 #include "Admin.h"
 #include "Publisher.h"
+#include "Storage.h"
 
 struct StoredUser {
     Publisher::AccountRole role = Publisher::AccountRole::Client;
@@ -19,7 +20,7 @@ struct StoredUser {
     double balance = 0.0;
 };
 
-class UserStorage {
+class UserStorage : public Storage {
 public:
     UserStorage() = default;
 

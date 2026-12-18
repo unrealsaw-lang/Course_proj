@@ -10,10 +10,29 @@
 #include "Order.h"
 
 class QListWidget;
+class QTableWidget;
 class Publisher;
 
 class UiService {
 public:
+    static inline constexpr int kProfileRowsCount = 5;
+    static inline constexpr int kProfileLabelColumn = 0;
+    static inline constexpr int kProfileValueColumn = 1;
+    static inline constexpr int kProfilePasswordRow = 1;
+    static inline constexpr int kPriceDecimals = 2;
+
+    static QString passwordMask() { return QStringLiteral("********"); }
+
+    void prepareProfileTable(QTableWidget *table) const;
+    void setProfileValue(QTableWidget *table, int row, const QString &text) const;
+    QString readProfileValue(const QTableWidget *table, int row) const;
+    void beginProfileTableEdit(QTableWidget *table, const QString &rawPassword) const;
+    void finishProfileTableEdit(QTableWidget *table) const;
+
+    static bool parseBynPrice(const QString &rawText, double &outPrice);
+    static QString formatByn(double amount);
+    static int sanitizePageCount(int rawCount, int fallback = 1);
+
     explicit UiService(Publisher &publisher) noexcept;
     virtual ~UiService() = default;
 

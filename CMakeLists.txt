@@ -11,7 +11,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Sql PrintSupport)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Sql PrintSupport Xml)
 find_package(Qt6 COMPONENTS GuiPrivate QUIET)
 
 include(FetchContent)
@@ -155,6 +155,8 @@ set(PROJECT_SOURCES
     Security/IdGenerator.h
     Security/OrderStorage.cpp
     Security/OrderStorage.h
+    Security/Storage.cpp
+    Security/Storage.h
     Security/UserStorage.cpp
     Security/UserStorage.h
     Security/WorkStorage.cpp
@@ -228,6 +230,7 @@ target_link_libraries(PublishingSystem PRIVATE
     Qt6::Widgets
     Qt6::Sql
     Qt6::PrintSupport
+    Qt6::Xml
     QuaZip::QuaZip
     pub_tesseract
 )

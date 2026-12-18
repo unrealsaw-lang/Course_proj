@@ -5,6 +5,7 @@
 
 #include "Attachment.h"
 #include "Item.h"
+#include "Storage.h"
 
 class Author;
 class Publisher;
@@ -23,7 +24,7 @@ struct StoredWork {
     std::vector<AttachedFile> attachments;
 };
 
-class WorkStorage {
+class WorkStorage : public Storage {
 public:
     WorkStorage() = default;
 

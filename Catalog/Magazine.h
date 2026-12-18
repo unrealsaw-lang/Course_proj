@@ -1,4 +1,3 @@
-// Magazine.h
 #pragma once
 
 #include <string>

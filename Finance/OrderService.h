@@ -16,7 +16,7 @@ class Publisher;
 struct OrderAttachmentInput {
     std::string fileName;
     std::string filePath;
-    long long sizeBytes = 0;
+    long long sizeBytes;
 };
 
 struct OrderSchedule {
@@ -25,14 +25,14 @@ struct OrderSchedule {
 };
 
 struct CatalogOrderRequest {
-    Client *client = nullptr;
+    Client *client;
     int itemId = 0;
     int quantity = 1;
     OrderSchedule schedule{};
 };
 
 struct CustomOrderRequest {
-    Client *client = nullptr;
+    Client *client;
     CustomOrderSpec spec{};
     OrderSchedule schedule{};
     std::vector<OrderAttachmentInput> files;

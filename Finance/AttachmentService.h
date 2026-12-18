@@ -10,10 +10,10 @@
 #include "Order.h"
 
 struct AttachmentRequest {
-    int ownerId = 0;
+    int ownerId;
     std::string fileName;
     std::string filePath;
-    long long sizeBytes = 0;
+    long long sizeBytes;
 };
 
 class AttachmentService {

@@ -6,15 +6,11 @@
 #include <ranges>
 #include <string_view>
 #include <utility>
+#include <vector>
 
-#include <QDir>
-#include <QFile>
-#include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
-#include <QJsonParseError>
-#include <QSaveFile>
 
+#include "Attachment.h"
 #include "Author.h"
 #include "Client.h"
 #include "FileManager.h"
@@ -23,9 +19,7 @@
 
 namespace {
 
-void logStorageError(std::string_view tag, std::string_view message) {
-    FileManager::logInfo(std::string(tag), std::format("[ERROR] {}", message));
-}
+constexpr std::string_view kTag = "USER_STORAGE";
 
 QString roleToString(Publisher::AccountRole role) noexcept {
     switch (role) {
@@ -43,10 +37,7 @@ Publisher::AccountRole roleFromString(std::string_view s) noexcept {
     if (s == "Author") {
         return Publisher::AccountRole::Author;
     }
-    if (s == "Admin") {
-        return Publisher::AccountRole::Admin;
-    }
-    return Publisher::AccountRole::Client;
+    return (s == "Admin") ? Publisher::AccountRole::Admin : Publisher::AccountRole::Client;
 }
 
 QString adminRoleToString(Admin::AdminRole role) noexcept {
@@ -86,78 +77,30 @@ StoredUser userFromJson(const QJsonObject &obj) {
 }
 
 bool writeUsersList(const std::vector<StoredUser> &list, bool logErrors) {
-    QJsonArray arr;
-    for (const StoredUser &item : list) {
-        arr.append(userToJson(item));
-    }
-
-    QSaveFile saveFile(QString::fromStdString(UserStorage::getUsersFilePath()));
-    if (!saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        if (logErrors) {
-            logStorageError("USER_STORAGE", "Не удалось открыть users.json для записи");
-        }
-        return false;
-    }
-    saveFile.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
-    if (!saveFile.commit()) {
-        if (logErrors) {
-            logStorageError("USER_STORAGE", "Не удалось сохранить users.json");
-        }
-        return false;
-    }
-    return true;
+    return Storage::writeJsonArray(
+        UserStorage::getUsersFilePath(),
+        list,
+        userToJson,
+        kTag,
+        "Не удалось открыть users.json для записи",
+        "Не удалось сохранить users.json",
+        logErrors);
 }
 
 } // namespace
 
 std::string UserStorage::getUsersFilePath() {
-    const QString dirPath = FileManager::getDataDirPath();
-    QDir dir(dirPath);
-    if (!dir.exists()) {
-        (void)dir.mkpath(QStringLiteral("."));
-    }
-    return dir.filePath(QStringLiteral("users.json")).toStdString();
+    return Storage::resolveDataFilePath("users.json");
 }
 
 std::vector<StoredUser> UserStorage::loadAllUsers() {
-    std::vector<StoredUser> result;
-    const QString path = QString::fromStdString(getUsersFilePath());
-    QFile file(path);
-    if (!file.exists()) {
-        return result;
-    }
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        logStorageError("USER_STORAGE", std::format("Не удалось открыть файл пользователей: {}", path.toStdString()));
-        return result;
-    }
-
-    const QByteArray raw = file.readAll();
-    file.close();
-    if (raw.trimmed().isEmpty()) {
-        return result;
-    }
-
-    QJsonParseError parseError{};
-    const QJsonDocument doc = QJsonDocument::fromJson(raw, &parseError);
-    if (parseError.error != QJsonParseError::NoError || !doc.isArray()) {
-        logStorageError(
-            "USER_STORAGE",
-            std::format("Ошибка парсинга users.json: {}", parseError.errorString().toStdString()));
-        return result;
-    }
-
-    const QJsonArray arr = doc.array();
-    result.reserve(static_cast<std::size_t>(arr.size()));
-    for (const QJsonValue &val : arr) {
-        if (!val.isObject()) {
-            continue;
-        }
-        StoredUser u = userFromJson(val.toObject());
-        if (!u.login.empty() && !u.password.empty()) {
-            result.push_back(std::move(u));
-        }
-    }
-    return result;
+    return Storage::loadJsonArray<StoredUser>(
+        getUsersFilePath(),
+        kTag,
+        "Не удалось открыть файл пользователей:",
+        "Ошибка парсинга users.json:",
+        userFromJson,
+        [](const StoredUser &u) { return !u.login.empty() && !u.password.empty(); });
 }
 
 bool UserStorage::saveUser(const StoredUser &user) {
@@ -166,21 +109,16 @@ bool UserStorage::saveUser(const StoredUser &user) {
     }
 
     std::vector<StoredUser> list = loadAllUsers();
-    const auto it = std::ranges::find_if(list, [&user](const StoredUser &existing) {
-        return existing.login == user.login;
-    });
-
-    if (it != list.end()) {
-        *it = user;
-    } else {
-        list.push_back(user);
-    }
+    Storage::upsertByKey(
+        list,
+        user,
+        [&user](const StoredUser &existing) { return existing.login == user.login; },
+        [](const StoredUser &, const StoredUser &incoming) { return incoming; });
 
     if (!writeUsersList(list, true)) {
         return false;
     }
-
-    FileManager::logInfo("USER_STORAGE", std::format("Сохранена учётная запись: {}", user.login));
+    FileManager::logInfo(std::string(kTag), std::format("Сохранена учётная запись: {}", user.login));
     return true;
 }
 
@@ -188,26 +126,18 @@ bool UserStorage::removeUser(std::string_view login) {
     if (login.empty()) {
         return false;
     }
-
     std::vector<StoredUser> list = loadAllUsers();
     const auto oldSize = list.size();
     std::erase_if(list, [login](const StoredUser &u) { return u.login == login; });
-
-    if (list.size() == oldSize) {
-        return false;
-    }
-
-    return writeUsersList(list, false);
+    return (list.size() != oldSize) && writeUsersList(list, false);
 }
 
 void UserStorage::loadUsers(Publisher &publisher) {
-    const std::vector<StoredUser> users = loadAllUsers();
-    for (const StoredUser &u : users) {
-        if (u.login.empty() || u.password.empty() || publisher.isLoginTaken(u.login)) {
+    for (const StoredUser &u : loadAllUsers()) {
+        if (publisher.isLoginTaken(u.login)) {
             continue;
         }
         const std::string display = u.displayName.empty() ? u.login : u.displayName;
-
         try {
             if (u.role == Publisher::AccountRole::Author) {
                 auto authorPtr = std::make_unique<Author>(display, u.firstName, u.lastName, "", "", "");
@@ -227,9 +157,7 @@ void UserStorage::loadUsers(Publisher &publisher) {
                 publisher.registerClient(clientPtr.release());
             }
         } catch (const InvalidDataException &ex) {
-            logStorageError(
-                "USER_STORAGE",
-                std::format("Пропущен пользователь «{}»: {}", u.login, ex.what()));
+            Storage::logStorageError(kTag, std::format("Пропущен пользователь «{}»: {}", u.login, ex.what()));
         }
     }
 }
@@ -261,6 +189,5 @@ void UserStorage::syncFromPublisher(const Publisher &publisher) {
     appendPeople(publisher.getClients(), Publisher::AccountRole::Client);
     appendPeople(publisher.getAuthors(), Publisher::AccountRole::Author);
     appendPeople(publisher.getAdmins(), Publisher::AccountRole::Admin);
-
     (void)writeUsersList(list, false);
 }

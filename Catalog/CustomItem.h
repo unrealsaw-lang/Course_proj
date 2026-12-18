@@ -1,4 +1,3 @@
-// CustomItem.h
 #pragma once
 
 #include "Item.h"

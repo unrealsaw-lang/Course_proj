@@ -71,9 +71,6 @@ constexpr int kUserLoginCol = 3;
 constexpr int kUserStatusCol = 4;
 constexpr int kUserActionCol = 5;
 
-constexpr int kProfileLabelCol = 0;
-constexpr int kProfileValueCol = 1;
-
 enum class AdminProfileRow : int {
     Login = 0,
     Password = 1,
@@ -81,8 +78,6 @@ enum class AdminProfileRow : int {
     FirstName = 3,
     LastName = 4
 };
-
-const QString kPasswordMask = QStringLiteral("********");
 
 QString resolveAdminRoleLabel(const Person *personPtr) {
     if (const auto *adm = dynamic_cast<const Admin *>(personPtr)) {
@@ -127,21 +122,7 @@ AdminWindow::~AdminWindow() {
 }
 
 void AdminWindow::prepareProfileCells() {
-    if (ui->profileTable == nullptr) {
-        return;
-    }
-    for (int row = 0; row < ui->profileTable->rowCount(); ++row) {
-        if (ui->profileTable->item(row, kProfileLabelCol) == nullptr) {
-            ui->profileTable->setItem(row, kProfileLabelCol, new QTableWidgetItem());
-        }
-        Qt::ItemFlags flags = ui->profileTable->item(row, kProfileLabelCol)->flags();
-        flags &= ~Qt::ItemIsEditable;
-        ui->profileTable->item(row, kProfileLabelCol)->setFlags(flags);
-
-        if (ui->profileTable->item(row, kProfileValueCol) == nullptr) {
-            ui->profileTable->setItem(row, kProfileValueCol, new QTableWidgetItem());
-        }
-    }
+    m_uiService.prepareProfileTable(ui->profileTable);
 }
 
 void AdminWindow::applyRolePermissions() {
@@ -156,7 +137,7 @@ void AdminWindow::switchPage(int pageIndex) {
         ui->m_stack->setCurrentIndex(pageIndex);
     }
     QPushButton *const tabs[] = {
-        ui->btnExecution, ui->btnCatalog, ui->btnUsers, ui->btnProfile};
+                                 ui->btnExecution, ui->btnCatalog, ui->btnUsers, ui->btnProfile};
     for (int i = 0; i < kTabsCount; ++i) {
         if (tabs[i] != nullptr) {
             tabs[i]->setChecked(i == pageIndex);
@@ -344,7 +325,7 @@ void AdminWindow::refreshOrders() {
         ui->execOrdersTable->setItem(row, kOrderTitleCol, new QTableWidgetItem(itemTitle));
         ui->execOrdersTable->setItem(row, kOrderStatusCol, new QTableWidgetItem(m_uiService.orderStatusLabel(ord->getStatus())));
         ui->execOrdersTable->setItem(row, kOrderDeadlineCol, new QTableWidgetItem(m_uiService.formatDate(ord->getDeadline())));
-        ui->execOrdersTable->setItem(row, kOrderPaymentCol, new QTableWidgetItem(QString::number(static_cast<double>(ord->getPayment()), 'f', 2)));
+        ui->execOrdersTable->setItem(row, kOrderPaymentCol, new QTableWidgetItem(UiService::formatByn(ord->getPayment())));
 
         auto *btnDetails = new QPushButton(QStringLiteral("Подробнее"), ui->execOrdersTable);
         connect(btnDetails, &QPushButton::clicked, this, [this, ord]() { showOrderDialog(ord); });
@@ -400,8 +381,7 @@ void AdminWindow::refreshCatalog(const QString &filter) {
         ui->catalogTable->insertRow(row);
         ui->catalogTable->setItem(row, kCatalogTitleCol, new QTableWidgetItem(QString::fromStdString(it->getTitle())));
         ui->catalogTable->setItem(row, kCatalogTypeCol, new QTableWidgetItem(m_uiService.itemTypeLabel(it)));
-        ui->catalogTable->setItem(row, kCatalogPriceCol,
-                                  new QTableWidgetItem(QString::number(it->calculatePrice(), 'f', 2)));
+        ui->catalogTable->setItem(row, kCatalogPriceCol, new QTableWidgetItem(UiService::formatByn(it->calculatePrice())));
         ui->catalogTable->setItem(row, kCatalogFilesCol,
                                   new QTableWidgetItem(QString::number(it->getAttachments().size())));
 
@@ -462,25 +442,14 @@ void AdminWindow::refreshProfile() {
     }
     ui->profileTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
 
-    const auto setVal = [this](AdminProfileRow row, const QString &text) {
-        const int idx = std::to_underlying(row);
-        if (idx >= ui->profileTable->rowCount()) {
-            return;
-        }
-        if (ui->profileTable->item(idx, kProfileValueCol) == nullptr) {
-            ui->profileTable->setItem(idx, kProfileValueCol, new QTableWidgetItem());
-        }
-        ui->profileTable->item(idx, kProfileValueCol)->setText(text);
-    };
-
     const QString loginStr = (m_admin->getAuth() != nullptr)
                                  ? QString::fromStdString(m_admin->getAuth()->getLogin())
                                  : QString();
-    setVal(AdminProfileRow::Login, loginStr);
-    setVal(AdminProfileRow::Password, kPasswordMask);
-    setVal(AdminProfileRow::Name, QString::fromStdString(m_admin->getName()));
-    setVal(AdminProfileRow::FirstName, QString::fromStdString(m_admin->getFirstName()));
-    setVal(AdminProfileRow::LastName, QString::fromStdString(m_admin->getLastName()));
+    m_uiService.setProfileValue(ui->profileTable, std::to_underlying(AdminProfileRow::Login), loginStr);
+    m_uiService.setProfileValue(ui->profileTable, std::to_underlying(AdminProfileRow::Password), UiService::passwordMask());
+    m_uiService.setProfileValue(ui->profileTable, std::to_underlying(AdminProfileRow::Name), QString::fromStdString(m_admin->getName()));
+    m_uiService.setProfileValue(ui->profileTable, std::to_underlying(AdminProfileRow::FirstName), QString::fromStdString(m_admin->getFirstName()));
+    m_uiService.setProfileValue(ui->profileTable, std::to_underlying(AdminProfileRow::LastName), QString::fromStdString(m_admin->getLastName()));
 }
 
 void AdminWindow::openSelectedOrderAttachment() {
@@ -588,12 +557,12 @@ void AdminWindow::showMonthlyReportDialog() {
     double total = 0.0;
     for (const Order *ord : m_publisher.getOrders()) {
         if (ord != nullptr && ord->getStatus() != OrderStatus::Cancelled) {
-            total += static_cast<double>(ord->getPayment());
+            total += ord->getPayment();
         }
     }
     m_uiService.showInfo(this, QStringLiteral("Отчёт"),
                          QStringLiteral("Оборот по активным и выполненным заказам: %1 BYN")
-                             .arg(QString::number(total, 'f', 2)));
+                             .arg(UiService::formatByn(total)));
 }
 
 void AdminWindow::toggleUserStatus(int personId) {
@@ -652,12 +621,7 @@ void AdminWindow::beginProfileEdit() {
     if (m_admin == nullptr || m_admin->getAuth() == nullptr || ui->profileTable == nullptr) {
         return;
     }
-    if (QTableWidgetItem *passItem = ui->profileTable->item(std::to_underlying(AdminProfileRow::Password), kProfileValueCol)) {
-        passItem->setText(QString::fromStdString(m_admin->getAuth()->getPassword()));
-    }
-    ui->profileTable->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
-    ui->profileTable->setCurrentCell(0, kProfileValueCol);
-    ui->profileTable->editItem(ui->profileTable->item(0, kProfileValueCol));
+    m_uiService.beginProfileTableEdit(ui->profileTable, QString::fromStdString(m_admin->getAuth()->getPassword()));
 }
 
 void AdminWindow::saveProfileChanges() {
@@ -665,12 +629,7 @@ void AdminWindow::saveProfileChanges() {
         return;
     }
     const auto readVal = [this](AdminProfileRow row) -> QString {
-        const int idx = std::to_underlying(row);
-        if (idx >= ui->profileTable->rowCount()) {
-            return QString();
-        }
-        QTableWidgetItem *item = ui->profileTable->item(idx, kProfileValueCol);
-        return (item != nullptr) ? item->text().trimmed() : QString();
+        return m_uiService.readProfileValue(ui->profileTable, std::to_underlying(row));
     };
     try {
         if (m_admin->getAuth() != nullptr) {
@@ -679,7 +638,7 @@ void AdminWindow::saveProfileChanges() {
             if (!newLogin.isEmpty()) {
                 m_admin->getAuth()->setLogin(newLogin.toStdString());
             }
-            if (!newPass.isEmpty() && newPass != kPasswordMask) {
+            if (!newPass.isEmpty() && newPass != UiService::passwordMask()) {
                 m_admin->getAuth()->setPassword(newPass.toStdString());
             }
             m_publisher.syncAuthIndex(m_admin);
@@ -694,10 +653,7 @@ void AdminWindow::saveProfileChanges() {
         m_uiService.showError(this, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
         return;
     }
-    ui->profileTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    if (QTableWidgetItem *passItem = ui->profileTable->item(std::to_underlying(AdminProfileRow::Password), kProfileValueCol)) {
-        passItem->setText(kPasswordMask);
-    }
+    m_uiService.finishProfileTableEdit(ui->profileTable);
     m_uiService.showInfo(this, QStringLiteral("Сохранено"), QStringLiteral("Профиль обновлён"));
 }
 
@@ -740,7 +696,7 @@ void AdminWindow::showOrderDialog(Order *ord) {
                              .arg(m_uiService.formatDate(ord->getDeadline()))
                              .arg(m_uiService.orderStatusLabel(ord->getStatus()))
                              .arg(m_uiService.itemTypeLabel(ord->getItem()))
-                             .arg(QString::number(static_cast<double>(ord->getPayment()), 'f', 2));
+                             .arg(UiService::formatByn(ord->getPayment()));
     auto *lbl = new QLabel(info, &dlg);
     lbl->setWordWrap(true);
     lay->addWidget(lbl);

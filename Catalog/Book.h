@@ -1,4 +1,3 @@
-// Book.h
 #pragma once
 
 #include <string>

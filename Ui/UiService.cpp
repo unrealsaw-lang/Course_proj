@@ -1,12 +1,17 @@
 #include "UiService.h"
 
+#include <algorithm>
+#include <cmath>
 #include <utility>
 
+#include <QAbstractItemView>
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QStringList>
+#include <QTableWidget>
+#include <QTableWidgetItem>
 #include <QTimer>
 
 #include "Article.h"
@@ -158,4 +163,84 @@ void UiService::switchToLoginWindow(QWidget *currentWindow) const {
         currentWindow->hide();
         QTimer::singleShot(0, currentWindow, [currentWindow]() { currentWindow->deleteLater(); });
     }
+}
+
+void UiService::prepareProfileTable(QTableWidget *table) const {
+    if (table == nullptr) {
+        return;
+    }
+    const int rows = std::min(table->rowCount(), kProfileRowsCount);
+    for (int r = 0; r < rows; ++r) {
+        if (table->item(r, kProfileLabelColumn) == nullptr) {
+            table->setItem(r, kProfileLabelColumn, new QTableWidgetItem());
+        }
+        if (QTableWidgetItem *labelItem = table->item(r, kProfileLabelColumn)) {
+            Qt::ItemFlags flags = labelItem->flags();
+            flags &= ~Qt::ItemIsEditable;
+            labelItem->setFlags(flags);
+        }
+        if (table->item(r, kProfileValueColumn) == nullptr) {
+            table->setItem(r, kProfileValueColumn, new QTableWidgetItem());
+        }
+    }
+}
+
+void UiService::setProfileValue(QTableWidget *table, int row, const QString &text) const {
+    if (table == nullptr || row < 0 || row >= table->rowCount()) {
+        return;
+    }
+    if (QTableWidgetItem *item = table->item(row, kProfileValueColumn)) {
+        item->setText(text);
+    }
+}
+
+QString UiService::readProfileValue(const QTableWidget *table, int row) const {
+    if (table == nullptr || row < 0 || row >= table->rowCount()) {
+        return QString();
+    }
+    const QTableWidgetItem *item = table->item(row, kProfileValueColumn);
+    return (item != nullptr) ? item->text().trimmed() : QString();
+}
+
+void UiService::beginProfileTableEdit(QTableWidget *table, const QString &rawPassword) const {
+    if (table == nullptr) {
+        return;
+    }
+    setProfileValue(table, kProfilePasswordRow, rawPassword);
+    table->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
+    table->setCurrentCell(0, kProfileValueColumn);
+    if (QTableWidgetItem *firstItem = table->item(0, kProfileValueColumn)) {
+        table->editItem(firstItem);
+    }
+}
+
+void UiService::finishProfileTableEdit(QTableWidget *table) const {
+    if (table == nullptr) {
+        return;
+    }
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    setProfileValue(table, kProfilePasswordRow, passwordMask());
+}
+
+bool UiService::parseBynPrice(const QString &rawText, double &outPrice) {
+    QString normalized = rawText.trimmed();
+    normalized.replace(QChar(','), QChar('.'));
+    if (normalized.isEmpty()) {
+        return false;
+    }
+    bool ok = false;
+    const double val = normalized.toDouble(&ok);
+    if (!ok || !std::isfinite(val) || val < 0.0) {
+        return false;
+    }
+    outPrice = val;
+    return true;
+}
+
+QString UiService::formatByn(double amount) {
+    return QString::number(amount, 'f', kPriceDecimals);
+}
+
+int UiService::sanitizePageCount(int rawCount, int fallback) {
+    return (rawCount > 0) ? rawCount : std::max(1, fallback);
 }

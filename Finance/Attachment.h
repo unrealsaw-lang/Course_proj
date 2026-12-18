@@ -6,14 +6,14 @@
 struct AttachedFile {
     std::string fileName;
     std::string filePath;
-    long long sizeBytes = 0;
+    long long sizeBytes;
 };
 
 struct Attachment {
     QString id;
     QString originalName;
     QString storedPath;
-    qint64 sizeBytes = 0;
+    qint64 sizeBytes;
 };
 
 class AttachmentManager {
