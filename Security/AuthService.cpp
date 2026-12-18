@@ -8,7 +8,7 @@
 #include "Person.h"
 
 namespace {
-constexpr char kFieldSep = '\x1F';
+constexpr char kFieldSep = '\x{1F}';
 constexpr std::size_t kGoldenRatio = 0x9e3779b9ULL;
 constexpr int kLeftShift = 6;
 constexpr int kRightShift = 2;

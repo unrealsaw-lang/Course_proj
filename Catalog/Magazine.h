@@ -2,8 +2,9 @@
 
 #include <string>
 
-class Publisher;
 #include "Item.h"
+
+class Publisher;
 
 class Magazine : public Item {
 private:

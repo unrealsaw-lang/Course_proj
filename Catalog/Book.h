@@ -3,9 +3,9 @@
 #include <string>
 
 #include "Author.h"
+#include "Item.h"
 
 class Publisher;
-#include "Item.h"
 
 class Book : public Item {
 private:
