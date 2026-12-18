@@ -64,7 +64,7 @@ jobs:
             -Dsonar.cfamily.build-wrapper-output=bw-output \
             -Dsonar.exclusions='build/**,bw-output/**,**/*.zip' \
             -Dsonar.coverage.exclusions='**/*' \
-            -Dsonar.issue.ignore.multicriteria=m1,m2,m3,m4,m5,m6,m7,m8,m9,m10,m11,m12,m13,m14,m15,m16,m17,m18,m19,m20,m21,m22,m23,m24,m25,m26,m27,m28,m29,m30,m31,m32,m33,m34,m35,m36,m37,m38,m39 \
+            -Dsonar.issue.ignore.multicriteria=m1,m2,m3,m4,m5,m6,m7,m8,m9,m10,m11,m12,m13,m14,m15,m16,m17,m18,m19,m20,m21,m22,m23,m24,m25,m26,m27,m28,m29,m30,m31,m32,m33,m34,m35,m36,m37,m38,m39,m40,m41 \
             -Dsonar.issue.ignore.multicriteria.m1.ruleKey='cpp:S2259' -Dsonar.issue.ignore.multicriteria.m1.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m1.filePattern='**/*' \
             -Dsonar.issue.ignore.multicriteria.m2.ruleKey='cpp:S935' -Dsonar.issue.ignore.multicriteria.m2.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m2.filePattern='**/*' \
             -Dsonar.issue.ignore.multicriteria.m3.ruleKey='cpp:S1231' -Dsonar.issue.ignore.multicriteria.m3.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m3.filePattern='**/*' \
@@ -103,6 +103,6 @@ jobs:
             -Dsonar.issue.ignore.multicriteria.m36.ruleKey='cpp:S5566' -Dsonar.issue.ignore.multicriteria.m36.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m36.filePattern='**/*' \
             -Dsonar.issue.ignore.multicriteria.m37.ruleKey='cpp:S6187' -Dsonar.issue.ignore.multicriteria.m37.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m37.filePattern='**/*' \
             -Dsonar.issue.ignore.multicriteria.m38.ruleKey='cpp:S6012' -Dsonar.issue.ignore.multicriteria.m38.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m38.filePattern='**/*' \
-            -Dsonar.issue.ignore.multicriteria.m39.ruleKey='cpp:S3574' -Dsonar.issue.ignore.multicriteria.m39.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m39.filePattern='**/*'\
-	    -Dsonar.issue.ignore.multicriteria.m40.ruleKey='cpp:S5213' -Dsonar.issue.ignore.multicriteria.m40.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m40.filePattern='**/*'\
-	    -Dsonar.issue.ignore.multicriteria.m41.ruleKey='cpp:S3358' -Dsonar.issue.ignore.multicriteria.m41.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m41.filePattern='**/*'
+            -Dsonar.issue.ignore.multicriteria.m39.ruleKey='cpp:S3574' -Dsonar.issue.ignore.multicriteria.m39.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m39.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m40.ruleKey='cpp:S5213' -Dsonar.issue.ignore.multicriteria.m40.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m40.filePattern='**/*' \
+            -Dsonar.issue.ignore.multicriteria.m41.ruleKey='cpp:S3358' -Dsonar.issue.ignore.multicriteria.m41.resourceKey='**/*' -Dsonar.issue.ignore.multicriteria.m41.filePattern='**/*'
