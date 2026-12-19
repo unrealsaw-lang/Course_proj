@@ -48,9 +48,7 @@ public:
     virtual QString orderStatusLabel(OrderStatus status) const;
     virtual QString formatItemSummary(const Item *itemPtr, bool includePrice = true) const;
 
-    void populateAttachmentsList(QListWidget *listWidget,
-                                 const std::vector<AttachedFile> &files,
-                                 const QString &emptyPlaceholder = QString()) const;
+    void populateAttachmentsList(QListWidget *listWidget, const std::vector<AttachedFile> &files, const QString &emptyPlaceholder = QString()) const;
     void openAttachmentFromList(QWidget *parent, QListWidget *listWidget) const;
     void switchToLoginWindow(QWidget *currentWindow) const;
 

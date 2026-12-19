@@ -17,7 +17,8 @@ struct StoredWork {
     std::string genre;
     int pages = 1;
     int year = 2026;
-    int extraInt = 1;
+    int volumes = 1;
+    int issue = 1;
     double price = -1.0;
     PageFormat pageFormat = PageFormat::A4;
     std::string authorLogin;

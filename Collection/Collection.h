@@ -41,9 +41,7 @@ public:
                 return false;
             }
         }
-        if (contains(value)) {
-            return false;
-        }
+        if (contains(value)) { return false; }
         m_items.push_back(value);
         if constexpr (std::is_pointer_v<T>) {
             if (value->getId() > 0) {
@@ -60,9 +58,7 @@ public:
 
     bool remove(const T &value) {
         const auto it = std::ranges::find(m_items, value);
-        if (it == m_items.end()) {
-            return false;
-        }
+        if (it == m_items.end()) { return false; }
         m_items.erase(it);
         reindex();
         return true;
@@ -76,9 +72,7 @@ public:
     template <typename Predicate>
     size_type removeIf(Predicate pred) {
         const auto removed = std::ranges::remove_if(m_items, pred);
-        if (removed.empty()) {
-            return 0;
-        }
+        if (removed.empty()) { return 0; }
         const auto count = static_cast<size_type>(std::ranges::distance(removed));
         m_items.erase(removed.begin(), removed.end());
         reindex();
@@ -88,13 +82,12 @@ public:
     bool removeById(int id) {
         if constexpr (!std::is_pointer_v<T>) {
             return false;
-        } else {
+        }
+        else {
             const auto it = std::ranges::find_if(m_items, [id](const T &item) {
                 return item != nullptr && item->getId() == id;
             });
-            if (it == m_items.end()) {
-                return false;
-            }
+            if (it == m_items.end()) { return false; }
             m_items.erase(it);
             reindex();
             return true;
@@ -104,7 +97,8 @@ public:
     T findById(int id) const {
         if constexpr (!std::is_pointer_v<T>) {
             return T{};
-        } else {
+        }
+        else {
             if (const auto indexed = m_idToIndex.find(id);
                 indexed != m_idToIndex.end() && indexed->second < m_items.size()) {
                 if (const auto candidate = m_items[indexed->second];
@@ -122,14 +116,11 @@ public:
     template <typename Predicate>
     T findFirst(Predicate pred) const {
         const auto it = std::ranges::find_if(m_items, pred);
-        if (it != m_items.end()) {
-            return *it;
-        }
+        if (it != m_items.end()) { return *it; }
         if constexpr (std::is_pointer_v<T>) {
             return nullptr;
-        } else {
-            return T{};
         }
+        else { return T{}; }
     }
 
     template <typename Predicate>
@@ -148,9 +139,7 @@ public:
     }
 
     T get(int index) const {
-        if (index < 0 || static_cast<size_type>(index) >= m_items.size()) {
-            throw std::out_of_range("Index out of range");
-        }
+        if (index < 0 || static_cast<size_type>(index) >= m_items.size()) { throw std::out_of_range("Index out of range"); }
         return m_items[static_cast<size_type>(index)];
     }
 
@@ -178,14 +167,10 @@ public:
         for (size_type i = 0; i < col.m_items.size(); ++i) {
             os << std::format("  #{}: ", i + 1);
             if constexpr (std::is_pointer_v<T>) {
-                if (col.m_items[i] != nullptr) {
-                    os << *col.m_items[i];
-                } else {
-                    os << "nullptr";
-                }
-            } else {
-                os << col.m_items[i];
+                if (col.m_items[i] != nullptr) { os << *col.m_items[i]; }
+                else { os << "nullptr"; }
             }
+            else { os << col.m_items[i]; }
             os << '\n';
         }
         return os;

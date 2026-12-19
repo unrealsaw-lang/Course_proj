@@ -26,7 +26,6 @@ struct EbookData {
 
     QStringList pages;
     QStringList chapters;
-    QVector<bool> chapterReady;
 
     int pageCount = 1;
     int sheetCount = 1;
@@ -60,17 +59,8 @@ public:
     static int estimatePagesFromCharCount(std::size_t charCount) noexcept;
     static double estimateAuthorSheetsFromCharCount(std::size_t charCount) noexcept;
 
-    EbookData importFromFile(const QString &filePath,
-                             const QString &fallbackTitle = QString(),
-                             int existingAttachmentsCount = 0,
-                             double pricePerPageByn = 0.20,
-                             const Publisher *publisher = nullptr) const;
-
-    EbookData importFromImages(const QStringList &imagePaths,
-                               const QString &fallbackTitle = QString(),
-                               int existingAttachmentsCount = 0,
-                               double pricePerPageByn = 0.20,
-                               const Publisher *publisher = nullptr) const;
+    EbookData importFromFile(const QString &filePath, const QString &fallbackTitle = QString(), int existingAttachmentsCount = 0, double pricePerPageByn = 0.20, const Publisher *publisher = nullptr) const;
+    EbookData importFromImages(const QStringList &imagePaths, const QString &fallbackTitle = QString(), int existingAttachmentsCount = 0, double pricePerPageByn = 0.20, const Publisher *publisher = nullptr) const;
 
     void applyToBook(Book *book, const EbookData &data) const;
     void attachWork(Item *item, Author *author, Publisher &publisher, const EbookData *data = nullptr) const;

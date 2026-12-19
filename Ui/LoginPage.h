@@ -1,4 +1,3 @@
-// login.h
 #pragma once
 
 #include <QSet>
@@ -8,9 +7,7 @@
 #include "Publisher.h"
 #include "UserStorage.h"
 
-namespace Ui {
-class login;
-}
+namespace Ui { class login; }
 
 class Person;
 
@@ -30,16 +27,7 @@ private:
     void attemptLogin();
     void openRoleWindow(Person *matched);
     void showRegistrationDialog();
-    void registerAccount(
-        Publisher::AccountRole role,
-        const QString &userLogin,
-        const QString &password,
-        const QString &displayName,
-        const QString &firstName,
-        const QString &lastName,
-        const QString &userAddress,
-        QWidget *dialogParent
-        );
+    void registerAccount(Publisher::AccountRole role, const QString &userLogin, const QString &password, const QString &displayName, const QString &firstName, const QString &lastName, const QString &userAddress, QWidget *dialogParent);
 
     Ui::login *ui = nullptr;
     Publisher &m_publisher;

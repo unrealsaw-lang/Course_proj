@@ -40,10 +40,7 @@ struct CustomOrderRequest {
 
 class OrderService {
 public:
-    OrderService(Collection<Order *> &orders,
-                 const Collection<Admin *> &admins,
-                 CatalogService &catalogService,
-                 AttachmentService &attachmentService) noexcept;
+    OrderService(Collection<Order *> &orders, const Collection<Admin *> &admins, CatalogService &catalogService, AttachmentService &attachmentService) noexcept;
 
     Order *findOrder(int orderId) const noexcept;
     void addOrder(Order *orderPtr);

@@ -6,11 +6,7 @@
 
 class Person {
 public:
-    Person(const std::string &n,
-           const std::string &fName,
-           const std::string &lName,
-           const std::string &em,
-           const std::string &phone);
+    Person(const std::string &n,const std::string &fName, const std::string &lName, const std::string &em, const std::string &phone);
     virtual ~Person();
 
     int getId() const { return id; }

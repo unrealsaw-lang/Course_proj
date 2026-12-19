@@ -13,9 +13,7 @@
 #include "Publisher.h"
 #include "UiService.h"
 
-namespace Ui {
-class AdminWindow;
-}
+namespace Ui { class AdminWindow; }
 
 class Admin;
 class Item;

@@ -21,8 +21,7 @@ public:
     void initData();
 
     static std::string readFileText(const std::string &filePath, std::string &statusNote);
-    static ManuscriptDraft parseManuscript(const std::string &rawText,
-                                           const std::string &fallbackTitle = {});
+    static ManuscriptDraft parseManuscript(const std::string &rawText, const std::string &fallbackTitle = {});
 
 private:
     Publisher &publisher;

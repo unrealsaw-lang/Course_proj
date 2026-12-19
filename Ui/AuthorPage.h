@@ -10,9 +10,7 @@
 #include "Publisher.h"
 #include "UiService.h"
 
-namespace Ui {
-class AuthorWindow;
-}
+namespace Ui { class AuthorWindow; }
 
 class Item;
 class QWidget;

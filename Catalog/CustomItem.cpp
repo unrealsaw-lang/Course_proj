@@ -3,13 +3,13 @@
 #include <sstream>
 
 namespace {
-constexpr double kCustomBaseCost = 8.00;
-constexpr double kCustomPageRate = 0.40;
-constexpr double kColorPrintMultiplier = 2.20;
-constexpr double kStandardPrintMultiplier = 1.00;
-constexpr double kTwoSidedFactor = 0.85;
-constexpr double kOneSidedFactor = 1.00;
-} // namespace
+    constexpr double kCustomBaseCost = 8.00;
+    constexpr double kCustomPageRate = 0.40;
+    constexpr double kColorPrintMultiplier = 2.20;
+    constexpr double kStandardPrintMultiplier = 1.00;
+    constexpr double kTwoSidedFactor = 0.85;
+    constexpr double kOneSidedFactor = 1.00;
+}
 
 CustomItem::CustomItem()
     : Item(), colorPrint(false), twoSided(false), comment() {}
@@ -23,14 +23,11 @@ CustomItem::CustomItem(const std::string& title, const std::string& genre, int p
     : Item(title, genre, pages, year, format), colorPrint(colorPrint), twoSided(twoSided), comment(comment) {}
 
 double CustomItem::calculatePrice() const {
-    if (hasCustomPrice()) {
-        return getCustomPrice();
-    }
+    if (hasCustomPrice()) { return getCustomPrice(); }
     const int p = getPages() > 0 ? getPages() : 0;
     const double colorFactor = colorPrint ? kColorPrintMultiplier : kStandardPrintMultiplier;
     const double duplexFactor = twoSided ? kTwoSidedFactor : kOneSidedFactor;
-    return kCustomBaseCost
-        + static_cast<double>(p) * kCustomPageRate * getFormatMultiplier() * colorFactor * duplexFactor;
+    return kCustomBaseCost + static_cast<double>(p) * kCustomPageRate * getFormatMultiplier() * colorFactor * duplexFactor;
 }
 
 std::string CustomItem::getInfo() const {

@@ -21,10 +21,9 @@
 #include "PublishingSystemException.h"
 #include "Ui/LoginPage.h"
 
-namespace {
-constexpr int kDayMonthWidth = 2;
-constexpr int kDecimalBase = 10;
-} // namespace
+static constexpr int kDayMonthWidth = 2;
+static constexpr int kDecimalBase = 10;
+
 
 UiService::UiService(Publisher &publisher) noexcept
     : m_publisher(publisher) {}

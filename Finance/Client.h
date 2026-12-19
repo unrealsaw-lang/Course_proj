@@ -10,13 +10,7 @@ class Item;
 
 class Client : public Person {
 public:
-    Client(const std::string &name,
-           const std::string &firstName,
-           const std::string &lastName,
-           const std::string &email,
-           const std::string &phone,
-           const std::string &address,
-           double balance);
+    Client(const std::string &name, const std::string &firstName, const std::string &lastName, const std::string &email, const std::string &phone, const std::string &address, double balance);
     ~Client() override = default;
 
     const std::string &getAddress() const { return address; }

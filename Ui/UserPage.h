@@ -14,9 +14,7 @@ class Person;
 class Publisher;
 class QPushButton;
 
-namespace Ui {
-class MainWindow;
-}
+namespace Ui { class MainWindow; }
 
 class MainWindow : public QMainWindow {
     Q_OBJECT

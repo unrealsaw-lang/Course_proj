@@ -4,6 +4,5 @@
 
 class OrderException : public PublishingSystemException {
 public:
-    explicit OrderException(const std::string &message)
-        : PublishingSystemException("Order error: " + message) {}
+    explicit OrderException(const std::string &message) : PublishingSystemException("Ошибка заказа: " + message) {}
 };

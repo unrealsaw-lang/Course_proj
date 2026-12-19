@@ -4,6 +4,5 @@
 
 class NotFoundException : public PublishingSystemException {
 public:
-    explicit NotFoundException(const std::string &message)
-        : PublishingSystemException("Object not found: " + message) {}
+    explicit NotFoundException(const std::string &message) : PublishingSystemException("Объект не найден: " + message) {}
 };

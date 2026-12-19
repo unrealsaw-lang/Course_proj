@@ -2,7 +2,7 @@
     {
         "address": "",
         "adminRole": "Regular",
-        "balance": 100,
+        "balance": 100001000,
         "displayName": "Иван",
         "firstName": "",
         "lastName": "",
@@ -13,7 +13,7 @@
     {
         "address": "",
         "adminRole": "Regular",
-        "balance": 0,
+        "balance": 100001000,
         "displayName": "Матвей",
         "firstName": "",
         "lastName": "",
@@ -24,11 +24,22 @@
     {
         "address": "",
         "adminRole": "Chief",
-        "balance": 0,
+        "balance": 100001000,
         "displayName": "Иванов",
         "firstName": "Егор",
         "lastName": "Алексеевич",
         "login": "adm",
+        "password": "1234",
+        "role": "Admin"
+    },
+    {
+        "address": "",
+        "adminRole": "Regular",
+        "balance": 100001000,
+        "displayName": "Admin",
+        "firstName": "",
+        "lastName": "",
+        "login": "subadm",
         "password": "1234",
         "role": "Admin"
     }

@@ -1,4 +1,3 @@
-// Author.h
 #pragma once
 
 #include <string>
@@ -10,12 +9,7 @@ class Item;
 
 class Author : public Person {
 public:
-    Author(const std::string &name,
-           const std::string &firstName,
-           const std::string &lastName,
-           const std::string &email,
-           const std::string &phone,
-           const std::string &bio);
+    Author(const std::string &name, const std::string &firstName, const std::string &lastName, const std::string &email, const std::string &phone, const std::string &bio);
     ~Author() override = default;
 
     const std::vector<Item *> &getWorks() const { return works.items(); }

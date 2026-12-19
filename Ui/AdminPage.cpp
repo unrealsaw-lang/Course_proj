@@ -35,125 +35,125 @@
 
 namespace {
 
-constexpr int kMinWindowWidth = 920;
-constexpr int kMinWindowHeight = 600;
-constexpr int kMinPages = 1;
-constexpr int kMaxPages = 99999;
-constexpr int kDefaultPages = 64;
-constexpr int kMinIssue = 1;
-constexpr int kMaxIssue = 9999;
-constexpr int kMinYear = 1900;
-constexpr int kMaxYear = 2027;
-constexpr int kDefaultYear = 2026;
-constexpr int kMaxPrice = 1000000;
-constexpr int kStagesCount = 3;
-constexpr int kTabsCount = 4;
+    constexpr int kMinWindowWidth = 920;
+    constexpr int kMinWindowHeight = 600;
+    constexpr int kMinPages = 1;
+    constexpr int kMaxPages = 99999;
+    constexpr int kDefaultPages = 64;
+    constexpr int kMinIssue = 1;
+    constexpr int kMaxIssue = 9999;
+    constexpr int kMinYear = 1900;
+    constexpr int kMaxYear = 2027;
+    constexpr int kDefaultYear = 2026;
+    constexpr int kMaxPrice = 1000000;
+    constexpr int kStagesCount = 3;
+    constexpr int kTabsCount = 4;
 
-constexpr int kOrderNumCol = 0;
-constexpr int kOrderTitleCol = 1;
-constexpr int kOrderStatusCol = 2;
-constexpr int kOrderDeadlineCol = 3;
-constexpr int kOrderPaymentCol = 4;
-constexpr int kOrderDetailsCol = 5;
-constexpr int kOrderCancelCol = 6;
+    constexpr int kOrderNumCol = 0;
+    constexpr int kOrderTitleCol = 1;
+    constexpr int kOrderStatusCol = 2;
+    constexpr int kOrderDeadlineCol = 3;
+    constexpr int kOrderPaymentCol = 4;
+    constexpr int kOrderDetailsCol = 5;
+    constexpr int kOrderCancelCol = 6;
 
-constexpr int kCatalogTitleCol = 0;
-constexpr int kCatalogTypeCol = 1;
-constexpr int kCatalogPriceCol = 2;
-constexpr int kCatalogFilesCol = 3;
-constexpr int kCatalogDetailsCol = 4;
-constexpr int kCatalogDeleteCol = 5;
+    constexpr int kCatalogTitleCol = 0;
+    constexpr int kCatalogTypeCol = 1;
+    constexpr int kCatalogPriceCol = 2;
+    constexpr int kCatalogFilesCol = 3;
+    constexpr int kCatalogDetailsCol = 4;
+    constexpr int kCatalogDeleteCol = 5;
 
-constexpr int kUserNumCol = 0;
-constexpr int kUserRoleCol = 1;
-constexpr int kUserNameCol = 2;
-constexpr int kUserLoginCol = 3;
-constexpr int kUserStatusCol = 4;
-constexpr int kUserActionCol = 5;
+    constexpr int kUserNumCol = 0;
+    constexpr int kUserRoleCol = 1;
+    constexpr int kUserNameCol = 2;
+    constexpr int kUserLoginCol = 3;
+    constexpr int kUserStatusCol = 4;
+    constexpr int kUserActionCol = 5;
 
-enum class AdminProfileRow : int {
-    Login = 0,
-    Password = 1,
-    Name = 2,
-    FirstName = 3,
-    LastName = 4
-};
+    enum class AdminProfileRow : int {
+        Login = 0,
+        Password = 1,
+        Name = 2,
+        FirstName = 3,
+        LastName = 4
+    };
 
-QString resolveAdminRoleLabel(const Person *personPtr) {
-    if (const auto *adm = dynamic_cast<const Admin *>(personPtr)) {
-        return adm->isChief() ? QStringLiteral("Главный администратор")
-                              : QStringLiteral("Администратор");
+    QString resolveAdminRoleLabel(const Person *personPtr) {
+        if (const auto *adm = dynamic_cast<const Admin *>(personPtr)) {
+            return adm->isChief() ? QStringLiteral("Главный администратор")
+                                  : QStringLiteral("Администратор");
+        }
+        if (dynamic_cast<const Author *>(personPtr) != nullptr) {
+            return QStringLiteral("Автор");
+        }
+        return QStringLiteral("Пользователь");
     }
-    if (dynamic_cast<const Author *>(personPtr) != nullptr) {
-        return QStringLiteral("Автор");
+
+    bool isCheckedSafe(const QCheckBox *box) noexcept {
+        return box != nullptr && box->isChecked();
     }
-    return QStringLiteral("Пользователь");
-}
 
-bool isCheckedSafe(const QCheckBox *box) noexcept {
-    return box != nullptr && box->isChecked();
-}
+    struct MagazineFormWidgets {
+        QLineEdit *titleEdit = nullptr;
+        QLineEdit *fieldEdit = nullptr;
+        QSpinBox *pagesSpin = nullptr;
+        QSpinBox *issueSpin = nullptr;
+        QSpinBox *yearSpin = nullptr;
+        QDoubleSpinBox *priceSpin = nullptr;
+    };
 
-struct MagazineFormWidgets {
-    QLineEdit *titleEdit = nullptr;
-    QLineEdit *fieldEdit = nullptr;
-    QSpinBox *pagesSpin = nullptr;
-    QSpinBox *issueSpin = nullptr;
-    QSpinBox *yearSpin = nullptr;
-    QDoubleSpinBox *priceSpin = nullptr;
-};
-
-void submitMagazineDialog(QDialog &dlg,
-                          Publisher &publisher,
-                          UiService &uiService,
-                          const MagazineFormWidgets &w,
-                          const std::function<void()> &onPublished) {
-    try {
-        MagazineSpec spec;
-        spec.title = w.titleEdit->text().trimmed().toStdString();
-        spec.field = w.fieldEdit->text().trimmed().toStdString();
-        spec.pageCount = w.pagesSpin->value();
-        spec.issue = w.issueSpin->value();
-        spec.year = w.yearSpin->value();
-        spec.customPrice = w.priceSpin->value();
-        publisher.createAndPublishMagazine(spec);
-        WorkStorage storage;
-        storage.syncFromPublisher(publisher);
-        onPublished();
-        dlg.accept();
-    } catch (const PublishingSystemException &ex) {
-        uiService.showError(&dlg, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
+    void submitMagazineDialog(QDialog &dlg,
+                              Publisher &publisher,
+                              UiService &uiService,
+                              const MagazineFormWidgets &w,
+                              const std::function<void()> &onPublished) {
+        try {
+            MagazineSpec spec;
+            spec.title = w.titleEdit->text().trimmed().toStdString();
+            spec.field = w.fieldEdit->text().trimmed().toStdString();
+            spec.pageCount = w.pagesSpin->value();
+            spec.issue = w.issueSpin->value();
+            spec.year = w.yearSpin->value();
+            spec.customPrice = w.priceSpin->value();
+            publisher.createAndPublishMagazine(spec);
+            WorkStorage storage;
+            storage.syncFromPublisher(publisher);
+            onPublished();
+            dlg.accept();
+        } catch (const PublishingSystemException &ex) {
+            uiService.showError(&dlg, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
+        }
     }
-}
 
-void submitAdminDialog(QDialog &dlg,
-                       Publisher &publisher,
-                       Admin *actor,
-                       UiService &uiService,
-                       QLineEdit *loginEdit,
-                       QLineEdit *passEdit,
-                       QLineEdit *nameEdit,
-                       const std::function<void()> &onCreated) {
-    try {
-        CreateAdminRequest req{
-            actor,
-            loginEdit->text().trimmed().toStdString(),
-            passEdit->text().toStdString(),
-            nameEdit->text().trimmed().toStdString(),
-            "",
-            ""
-        };
-        publisher.createAdminAccount(req);
-        UserStorage storage;
-        storage.syncFromPublisher(publisher);
-        onCreated();
-        dlg.accept();
-    } catch (const PublishingSystemException &ex) {
-        uiService.showError(&dlg, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
+    void submitAdminDialog(QDialog &dlg,
+                           Publisher &publisher,
+                           Admin *actor,
+                           UiService &uiService,
+                           QLineEdit *loginEdit,
+                           QLineEdit *passEdit,
+                           QLineEdit *nameEdit,
+                           const std::function<void()> &onCreated) {
+        try {
+            CreateAdminRequest req{
+                actor,
+                loginEdit->text().trimmed().toStdString(),
+                passEdit->text().toStdString(),
+                nameEdit->text().trimmed().toStdString(),
+                "",
+                ""
+            };
+            publisher.createAdminAccount(req);
+            UserStorage storage;
+            storage.syncFromPublisher(publisher);
+            onCreated();
+            dlg.accept();
+        } catch (const PublishingSystemException &ex) {
+            uiService.showError(&dlg, QStringLiteral("Ошибка"), QString::fromStdString(ex.what()));
+        }
     }
-}
 
-} // namespace
+}
 
 AdminWindow::AdminWindow(Publisher &publisher, Admin *admin, QWidget *parent)
     : QMainWindow(parent)

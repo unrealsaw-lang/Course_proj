@@ -14,12 +14,7 @@ public:
         Chief = 1
     };
 
-    Admin(const std::string &name,
-          const std::string &firstName,
-          const std::string &lastName,
-          const std::string &email,
-          const std::string &phone,
-          AdminRole role = AdminRole::Regular);
+    Admin(const std::string &name, const std::string &firstName, const std::string &lastName, const std::string &email, const std::string &phone, AdminRole role = AdminRole::Regular);
     ~Admin() override = default;
 
     AdminRole getAdminRole() const { return m_adminRole; }

@@ -12,9 +12,7 @@ class IdGenerator {
 public:
     template <typename T>
     static void generate(T *obj) {
-        if (obj == nullptr) {
-            return;
-        }
+        if (obj == nullptr) { return; }
 
         int id = 0;
         if constexpr (std::is_base_of_v<Person, T>) {
