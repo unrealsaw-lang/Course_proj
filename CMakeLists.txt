@@ -108,7 +108,7 @@ if(TARGET OpenMP::OpenMP_CXX)
 endif()
 
 set(PROJECT_SOURCES
-    Main/main.cpp
+    Main/Main.cpp
     Collection/Collection.h
     Catalog/Article.cpp
     Catalog/Article.h
