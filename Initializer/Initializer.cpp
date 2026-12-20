@@ -21,7 +21,9 @@
 #include <QStringConverter>
 #include <QStringList>
 #include <QTextDocument>
-#include <private/qzipreader_p.h>
+
+#include <quazip/quazip.h>
+#include <quazip/quazipfile.h>
 
 #include "OrderStorage.h"
 #include "Admin.h"
@@ -105,18 +107,33 @@ namespace {
     }
 
     std::string extractDocxText(const QString &qpath, std::string &statusNote) {
-        QZipReader zip(qpath);
-        if (!zip.isReadable()) {
+        QuaZip zip(qpath);
+        if (!zip.open(QuaZip::mdUnzip)) {
             statusNote = "DOCX пока недоступен";
             return {};
         }
 
-        const QByteArray docXml = zip.fileData(QStringLiteral("word/document.xml"));
+        if (!zip.setCurrentFile(QStringLiteral("word/document.xml"))) {
+            zip.close();
+            statusNote = "DOCX: в архиве отсутствует word/document.xml";
+            return {};
+        }
+
+        QuaZipFile entry(&zip);
+        if (!entry.open(QIODevice::ReadOnly)) {
+            zip.close();
+            statusNote = "DOCX: не удалось прочитать word/document.xml";
+            return {};
+        }
+
+        const QByteArray docXml = entry.readAll();
+        entry.close();
+        zip.close();
+
         if (docXml.isEmpty()) {
             statusNote = "DOCX: в архиве отсутствует word/document.xml";
             return {};
         }
-        zip.close();
 
         QTextDocument doc;
         doc.setHtml(QString::fromUtf8(docXml));
@@ -225,7 +242,7 @@ namespace {
             lines.begin() + static_cast<std::ptrdiff_t>(bodyStart),
             lines.end(),
             [](const std::string &line) { return line.size() >= kMinAnnotationLen; });
-        if (it != lines.end()) {  draft.annotation = it->substr(0, kMaxAnnotationLen); }
+        if (it != lines.end()) { draft.annotation = it->substr(0, kMaxAnnotationLen); }
     }
 
     void fillDraftMetrics(ManuscriptDraft &draft, std::size_t totalChars) {

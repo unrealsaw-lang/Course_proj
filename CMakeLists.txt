@@ -251,8 +251,6 @@ if(TARGET Qt6::GuiPrivate)
     endif()
     if(_gui_priv_ok)
         target_link_libraries(PublishingSystem PRIVATE Qt6::GuiPrivate)
-    else()
-        message(WARNING "Skipping Qt6::GuiPrivate due to missing include path: ${_gui_priv_inc}")
     endif()
 endif()
 
