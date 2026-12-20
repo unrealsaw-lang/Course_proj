@@ -46,6 +46,7 @@ jobs:
             tesseract-ocr-eng \
             tesseract-ocr-rus \
             zlib1g-dev
+          sudo apt-get install -y qt6-base-private-dev || true
 
       - name: Verify pkg-config targets
         run: |
