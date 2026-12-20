@@ -4,5 +4,5 @@
 
 class InvalidDataException : public PublishingSystemException {
 public:
-    explicit InvalidDataException(const std::string &message) : PublishingSystemException("Invalid data error: " + message) {}
+    explicit InvalidDataException(const std::string &message) : PublishingSystemException("Некорректные данные: " + message) {}
 };

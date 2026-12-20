@@ -7,9 +7,9 @@
 #include "Attachment.h"
 
 struct Date {
-    int year = 0;
-    int month = 0;
-    int day = 0;
+    int year;
+    int month;
+    int day;
 };
 
 enum class OrderStatus {
@@ -49,13 +49,13 @@ public:
     void removeAttachment(std::size_t index);
 
 private:
-    int id = 0;
+    int id;
     Date deadline;
     Date orderDate;
-    Item *item = nullptr;
-    Person *payer = nullptr;
-    Person *receiver = nullptr;
-    double payment = 0;
+    Item *item;
+    Person *payer;
+    Person *receiver;
+    double payment;
     OrderStatus status = OrderStatus::Created;
     std::vector<AttachedFile> attachments;
 };

@@ -29,12 +29,7 @@ public:
     static std::vector<AttachedFile> attachmentsFromJson(const QJsonObject &obj);
 
     template <typename T, typename FromJsonFn>
-    static std::vector<T> loadJsonArray(std::string_view filePath,
-                                        std::string_view tag,
-                                        std::string_view openErrMsg,
-                                        std::string_view parseErrMsg,
-                                        FromJsonFn &&fromJson,
-                                        const std::function<bool(const T &)> &isValid) {
+    static std::vector<T> loadJsonArray(std::string_view filePath, std::string_view tag, std::string_view openErrMsg, std::string_view parseErrMsg, FromJsonFn &&fromJson, const std::function<bool(const T &)> &isValid) {
         std::vector<T> result;
         const QString path = QString::fromUtf8(filePath.data(), static_cast<int>(filePath.size()));
         QFile file(path);

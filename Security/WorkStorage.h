@@ -11,15 +11,15 @@ class Author;
 class Publisher;
 
 struct StoredWork {
-    int id = 0;
+    int id;
     std::string type;
     std::string title;
     std::string genre;
-    int pages = 1;
+    int pages;
     int year = 2026;
-    int volumes = 1;
-    int issue = 1;
-    double price = -1.0;
+    int volumes;
+    int issue;
+    double price;
     PageFormat pageFormat = PageFormat::A4;
     std::string authorLogin;
     std::vector<AttachedFile> attachments;

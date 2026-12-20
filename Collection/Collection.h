@@ -69,8 +69,7 @@ public:
         return *this;
     }
 
-    template <typename Predicate>
-    size_type removeIf(Predicate pred) {
+    template <typename Predicate> size_type removeIf(Predicate pred) {
         const auto removed = std::ranges::remove_if(m_items, pred);
         if (removed.empty()) { return 0; }
         const auto count = static_cast<size_type>(std::ranges::distance(removed));
@@ -113,8 +112,7 @@ public:
         }
     }
 
-    template <typename Predicate>
-    T findFirst(Predicate pred) const {
+    template <typename Predicate> T findFirst(Predicate pred) const {
         const auto it = std::ranges::find_if(m_items, pred);
         if (it != m_items.end()) { return *it; }
         if constexpr (std::is_pointer_v<T>) {
@@ -123,8 +121,7 @@ public:
         else { return T{}; }
     }
 
-    template <typename Predicate>
-    std::vector<T> filter(Predicate pred) const {
+    template <typename Predicate> std::vector<T> filter(Predicate pred) const {
         std::vector<T> result;
         for (const auto &item : m_items) {
             if (pred(item)) {

@@ -27,12 +27,12 @@ struct EbookData {
     QStringList pages;
     QStringList chapters;
 
-    int pageCount = 1;
-    int sheetCount = 1;
-    int estimatedPages = 1;
-    int countValue = 100;
-    int readingMinutes = 2;
-    double estimatedCostByn = 0.0;
+    int pageCount;
+    int sheetCount;
+    int estimatedPages;
+    int countValue;
+    int readingMinutes;
+    double estimatedCostByn;
 
     QVector<Attachment> preparedAttachments;
 };

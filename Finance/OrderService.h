@@ -26,8 +26,8 @@ struct OrderSchedule {
 
 struct CatalogOrderRequest {
     Client *client;
-    int itemId = 0;
-    int quantity = 1;
+    int itemId;
+    int quantity;
     OrderSchedule schedule{};
 };
 

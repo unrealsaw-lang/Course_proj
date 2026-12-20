@@ -94,7 +94,7 @@ private:
     void indexPerson(Person *personPtr);
     void unindexPerson(const Person *personPtr) noexcept;
 
-    int m_id = 0;
+    int m_id;
     std::string m_name;
     std::string m_address;
     std::string m_country;

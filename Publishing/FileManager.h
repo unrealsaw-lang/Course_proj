@@ -19,16 +19,10 @@ public:
     static void logInfo(const std::string &category, const std::string &message);
     static void logException(const std::string &context, const std::string &errorMessage);
 
-    static int generateMonthlySalesPdfReport(const Publisher &publisher,
-                                             int year,
-                                             int month,
-                                             const QString &pdfFilePath,
-                                             double &outTotalRevenue);
+    static int generateMonthlySalesPdfReport(const Publisher &publisher, int year, int month, const QString &pdfFilePath, double &outTotalRevenue);
 
 private:
-    static void appendLogLine(const std::string &level,
-                              const std::string &category,
-                              const std::string &message);
+    static void appendLogLine(const std::string &level, const std::string &category, const std::string &message);
 
     static std::string s_logFilePath;
 };

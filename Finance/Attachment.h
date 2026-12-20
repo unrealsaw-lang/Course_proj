@@ -22,8 +22,7 @@ public:
     static constexpr qint64 MAX_FILE_BYTES = 10LL * 1024 * 1024;
 
     static void validateFile(const QString &filePath, int currentCount);
-    static Attachment copyToStorage(const QString &sourcePath,
-                                    const QString &storageRoot = QStringLiteral("./attachments"));
+    static Attachment copyToStorage(const QString &sourcePath, const QString &storageRoot = QStringLiteral("./attachments"));
     static void openFile(const QString &storedPath);
     static QString formatSize(qint64 bytes);
 };
