@@ -17,13 +17,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install Qt6
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.8.0'
-          modules: 'qt5compat'
-
-      - name: Install system build and OCR/PDF dependencies
+      - name: Install system Qt6, build and OCR/PDF dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y software-properties-common
@@ -34,11 +28,17 @@ jobs:
             cmake \
             ninja-build \
             pkg-config \
+            qt6-base-dev \
+            qt6-tools-dev \
+            qt6-tools-dev-tools \
+            libqt6sql6-sqlite \
+            libqt6printsupport6 \
+            libqt6xml6 \
+            libqt6core5compat6-dev \
             libcups2-dev \
             libgl1-mesa-dev \
             libxkbcommon-dev \
             libxcb-cursor0 \
-            libqt6core5compat6-dev \
             libpoppler-qt6-dev \
             libpoppler-cpp-dev \
             libtesseract-dev \
@@ -68,8 +68,7 @@ jobs:
         run: |
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-            -DCMAKE_PREFIX_PATH="${Qt6_DIR};${CMAKE_PREFIX_PATH}"
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
           build-wrapper-linux-x86-64 --out-dir bw-output ninja -C build
 
       - name: Run SonarQube Scanner
